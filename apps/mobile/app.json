@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "BLUFORCE",
+    "slug": "bluforce",
+    "scheme": "bluforce",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": { "bundleIdentifier": "ph.bluforce.app", "supportsTablet": false, "infoPlist": { "NSLocationWhenInUseUsageDescription": "BLUFORCE uses your location to find pros near you and to share your route with customers on a job.", "NSCameraUsageDescription": "Take photos of the job or your documents.", "NSPhotoLibraryUsageDescription": "Attach photos of the job or your documents." } },
+    "android": { "package": "ph.bluforce.app", "edgeToEdgeEnabled": true, "permissions": ["ACCESS_FINE_LOCATION", "CAMERA", "POST_NOTIFICATIONS"] },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      ["expo-notifications", { "color": "#1A2E94" }],
+      ["expo-location", { "locationWhenInUsePermission": "BLUFORCE uses your location to find pros near you and to share your route with customers on a job." }],
+      ["expo-image-picker", { "photosPermission": "Attach photos of the job or your documents.", "cameraPermission": "Take photos of the job or your documents." }],
+      ["expo-splash-screen", { "backgroundColor": "#0A1128" }]
+    ],
+    "experiments": { "typedRoutes": true },
+    "extra": { "eas": { "projectId": "" } }
+  }
+}

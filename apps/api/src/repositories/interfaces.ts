@@ -1,0 +1,176 @@
+import type { BookingStatus, PlatformSettings } from "@bluforce/shared";
+import type * as R from "../domain/records";
+
+/**
+ * Repository contracts. Services depend on these interfaces only (Dependency Inversion),
+ * so storage can be swapped (Supabase in production, in-memory in tests).
+ */
+export interface IProfileRepository {
+  findById(id: string): Promise<R.Profile | null>;
+  update(id: string, patch: Partial<Omit<R.Profile, "id" | "createdAt">>): Promise<R.Profile>;
+  list(q: R.PageQuery & { search?: string; role?: "customer" | "pro" }): Promise<R.PageResult<R.Profile>>;
+  findByIds(ids: string[]): Promise<R.Profile[]>;
+  findAdminMember(userId: string): Promise<R.AdminMember | null>;
+  listAdminMembers(): Promise<(R.AdminMember & { profile: R.Profile | null })[]>;
+  upsertAdminMember(userId: string, role: R.AdminMember["role"], invitedBy: string): Promise<void>;
+  removeAdminMember(userId: string): Promise<void>;
+  revokeSessions(userId: string): Promise<void>;
+  listDueDeletions(before: Date): Promise<R.Profile[]>;
+}
+
+export interface IAddressRepository {
+  listByUser(userId: string): Promise<R.Address[]>;
+  findById(id: string): Promise<R.Address | null>;
+  create(a: Omit<R.Address, "id">): Promise<R.Address>;
+  update(id: string, patch: Partial<Omit<R.Address, "id" | "userId">>): Promise<R.Address>;
+  delete(id: string): Promise<void>;
+  clearDefault(userId: string): Promise<void>;
+}
+
+export interface ICatalogRepository {
+  listCategories(): Promise<R.Category[]>;
+  listServices(opts?: { includeInactive?: boolean; categoryId?: string }): Promise<R.Service[]>;
+  findService(id: string): Promise<R.Service | null>;
+  createService(s: Omit<R.Service, "id" | "slug"> & { slug: string }): Promise<R.Service>;
+  updateService(id: string, patch: Partial<Omit<R.Service, "id">>): Promise<R.Service>;
+  listAreas(opts?: { includeInactive?: boolean }): Promise<R.ServiceArea[]>;
+  updateArea(id: string, patch: Partial<Pick<R.ServiceArea, "isActive" | "radiusKm">>): Promise<R.ServiceArea>;
+}
+
+export interface ISettingsRepository {
+  getAll(): Promise<Partial<PlatformSettings>>;
+  set(values: Partial<PlatformSettings>, updatedBy: string): Promise<void>;
+}
+
+export interface CandidatePro { proId: string; distanceKm: number; ratingAvg: number; priceCents: number }
+
+export interface IProRepository {
+  findProfile(userId: string): Promise<R.ProProfile | null>;
+  createProfile(userId: string): Promise<R.ProProfile>;
+  updateProfile(userId: string, patch: Partial<Omit<R.ProProfile, "userId" | "createdAt">>): Promise<R.ProProfile>;
+  incrementStats(userId: string, stats: { offersReceived?: number; offersAccepted?: number; completedJobs?: number; warnings?: number }): Promise<void>;
+  list(q: R.PageQuery & { status?: string; search?: string }): Promise<R.PageResult<R.ProProfile & { profile: R.Profile | null }>>;
+  listDocuments(proId: string): Promise<R.ProDocument[]>;
+  addDocument(d: Omit<R.ProDocument, "id" | "createdAt" | "status" | "reviewerNote">): Promise<R.ProDocument>;
+  reviewDocuments(proId: string, types: R.DocumentType[] | "all", status: "approved" | "rejected", note: string | null, reviewer: string): Promise<void>;
+  listRates(proId: string): Promise<R.ProRate[]>;
+  setRates(proId: string, rates: Omit<R.ProRate, "proId">[]): Promise<void>;
+  findRate(proId: string, serviceId: string): Promise<R.ProRate | null>;
+  listAreaIds(proId: string): Promise<string[]>;
+  setAreas(proId: string, areaIds: string[]): Promise<void>;
+  listAvailability(proId: string): Promise<R.AvailabilitySlot[]>;
+  setAvailability(proId: string, slots: R.AvailabilitySlot[]): Promise<void>;
+  findPayoutAccount(proId: string): Promise<R.PayoutAccount | null>;
+  upsertPayoutAccount(a: R.PayoutAccount): Promise<void>;
+  findCandidates(q: { serviceId: string; lat: number; lng: number; radiusKm: number; exclude: string[]; limit: number }): Promise<CandidatePro[]>;
+  listProsForService(serviceId: string, q: { lat?: number; lng?: number; limit: number }): Promise<(R.ProProfile & { profile: R.Profile | null; priceCents: number; distanceKm: number | null })[]>;
+  listExpiringDocuments(withinDays: number): Promise<R.ProDocument[]>;
+}
+
+export interface BookingListQuery extends R.PageQuery { customerId?: string; proId?: string; statuses?: BookingStatus[]; search?: string }
+
+export interface IBookingRepository {
+  create(b: R.NewBooking): Promise<R.Booking>;
+  findById(id: string): Promise<R.Booking | null>;
+  list(q: BookingListQuery): Promise<R.PageResult<R.Booking>>;
+  /** Atomic compare-and-set status change that also writes the event. Returns null if the status changed meanwhile. */
+  transition(id: string, from: BookingStatus, to: BookingStatus, actor: { id: string | null; role: string }, note: string | null, patch?: { proId?: string; clearPro?: boolean; scheduledAt?: string; cancelledReason?: string; cancelledBy?: string }): Promise<R.Booking | null>;
+  update(id: string, patch: Partial<Pick<R.Booking, "jobPriceCents" | "totalCents" | "platformFeeCents" | "proEarningsCents" | "offersSent" | "photoPaths">>): Promise<R.Booking>;
+  listEvents(bookingId: string): Promise<R.BookingEvent[]>;
+  addExtraWork(e: Omit<R.ExtraWork, "id" | "createdAt" | "status">): Promise<R.ExtraWork>;
+  listExtraWork(bookingId: string): Promise<R.ExtraWork[]>;
+  decideExtraWork(id: string, status: "approved" | "declined"): Promise<R.ExtraWork>;
+  addReschedule(r: Omit<R.Reschedule, "id" | "createdAt" | "status">): Promise<R.Reschedule>;
+  findPendingReschedule(bookingId: string): Promise<R.Reschedule | null>;
+  decideReschedule(id: string, status: "accepted" | "declined"): Promise<void>;
+  listAwaitingConfirmationBefore(before: Date): Promise<R.Booking[]>;
+  countByStatusSince(since: Date): Promise<Record<string, number>>;
+  sumGmvSince(since: Date): Promise<number>;
+}
+
+export interface IOfferRepository {
+  create(o: Omit<R.Offer, "id" | "createdAt" | "status">): Promise<R.Offer>;
+  findById(id: string): Promise<R.Offer | null>;
+  listByBooking(bookingId: string): Promise<R.Offer[]>;
+  listPendingForPro(proId: string): Promise<R.Offer[]>;
+  listExpired(now: Date): Promise<R.Offer[]>;
+  setStatus(id: string, from: R.Offer["status"], to: R.Offer["status"]): Promise<boolean>;
+  cancelPendingForBooking(bookingId: string): Promise<void>;
+}
+
+export interface IMessageRepository {
+  list(bookingId: string, limit: number): Promise<R.Message[]>;
+  create(m: Omit<R.Message, "id" | "createdAt">): Promise<R.Message>;
+}
+
+export interface IPaymentRepository {
+  create(p: Omit<R.Payment, "id" | "createdAt" | "refundedCents" | "failureReason" | "providerPaymentId">): Promise<R.Payment>;
+  findById(id: string): Promise<R.Payment | null>;
+  findByProviderRef(provider: string, ref: string): Promise<R.Payment | null>;
+  listByBooking(bookingId: string): Promise<R.Payment[]>;
+  update(id: string, patch: Partial<Pick<R.Payment, "status" | "providerRef" | "providerPaymentId" | "checkoutUrl" | "refundedCents" | "failureReason">>): Promise<R.Payment>;
+  list(q: R.PageQuery & { status?: string }): Promise<R.PageResult<R.Payment & { bookingCode: string; customerName: string | null }>>;
+  createRefund(r: Omit<R.Refund, "id" | "createdAt">): Promise<R.Refund>;
+  updateRefund(id: string, patch: Partial<Pick<R.Refund, "status" | "providerRef">>): Promise<void>;
+  listRefunds(q: R.PageQuery): Promise<R.PageResult<R.Refund & { bookingId: string; bookingCode: string }>>;
+}
+
+export interface ILedgerRepository {
+  add(e: Omit<R.LedgerEntry, "id" | "createdAt">): Promise<R.LedgerEntry>;
+  balance(proId: string): Promise<{ availableCents: number; pendingCents: number }>;
+  list(proId: string, q: R.PageQuery): Promise<R.PageResult<R.LedgerEntry>>;
+  sumSince(proId: string, since: Date, kinds: R.LedgerEntry["kind"][]): Promise<number>;
+  hasEntryForBooking(bookingId: string, kind: R.LedgerEntry["kind"]): Promise<boolean>;
+  createPayout(p: Omit<R.Payout, "id" | "createdAt" | "providerRef" | "approvedBy">): Promise<R.Payout>;
+  findPayout(id: string): Promise<R.Payout | null>;
+  updatePayout(id: string, patch: Partial<Pick<R.Payout, "status" | "providerRef" | "approvedBy" | "holdReason">>): Promise<R.Payout>;
+  listPayouts(q: R.PageQuery & { proId?: string; status?: string }): Promise<R.PageResult<R.Payout & { proName: string | null }>>;
+}
+
+export interface IPromoRepository {
+  findByCode(code: string): Promise<R.Promo | null>;
+  findById(id: string): Promise<R.Promo | null>;
+  list(q: R.PageQuery): Promise<R.PageResult<R.Promo & { redemptions: number }>>;
+  create(p: Omit<R.Promo, "id" | "createdAt" | "isActive">, createdBy: string): Promise<R.Promo>;
+  setActive(id: string, isActive: boolean): Promise<void>;
+  countRedemptions(promoId: string, userId?: string): Promise<number>;
+  redeem(r: { promoId: string; userId: string; bookingId: string; discountCents: number }): Promise<void>;
+  releaseRedemption(bookingId: string): Promise<void>;
+  listActiveCredits(userId: string, now: Date): Promise<R.Credit[]>;
+  addCredit(c: { userId: string; amountCents: number; reason: string; createdBy: string | null; expiresAt: string | null }): Promise<R.Credit>;
+  consumeCredit(id: string, cents: number): Promise<void>;
+}
+
+export interface IDisputeRepository {
+  create(d: Omit<R.Dispute, "id" | "code" | "createdAt" | "status" | "resolution" | "resolutionNote" | "refundCents" | "resolvedBy" | "resolvedAt">): Promise<R.Dispute>;
+  findById(id: string): Promise<R.Dispute | null>;
+  list(q: R.PageQuery & { status?: string; type?: string }): Promise<R.PageResult<R.Dispute>>;
+  resolve(id: string, r: { resolution: string; note: string; refundCents: number | null; resolvedBy: string }): Promise<R.Dispute>;
+  hasOpenForBooking(bookingId: string): Promise<boolean>;
+  hasOpenForPro(proId: string): Promise<boolean>;
+}
+
+export interface IReviewRepository {
+  create(r: Omit<R.Review, "id" | "createdAt" | "reply">): Promise<R.Review>;
+  findByBooking(bookingId: string, direction: R.Review["direction"]): Promise<R.Review | null>;
+  findById(id: string): Promise<R.Review | null>;
+  listForSubject(subjectId: string, q: R.PageQuery & { publishedOnly?: boolean }): Promise<R.PageResult<R.Review & { authorName: string | null }>>;
+  list(q: R.PageQuery & { status?: string; direction?: string }): Promise<R.PageResult<R.Review & { authorName: string | null; subjectName: string | null; bookingCode: string }>>;
+  update(id: string, patch: Partial<Pick<R.Review, "status" | "reply">>): Promise<void>;
+  aggregate(subjectId: string): Promise<{ avg: number; count: number }>;
+}
+
+export interface INotificationRepository {
+  create(n: Omit<R.Notification, "id" | "createdAt" | "readAt">): Promise<R.Notification>;
+  list(userId: string, q: R.PageQuery): Promise<R.PageResult<R.Notification>>;
+  markRead(userId: string, ids: string[] | "all"): Promise<void>;
+  addPushToken(userId: string, token: string, platform: string): Promise<void>;
+  listPushTokens(userId: string): Promise<string[]>;
+  removePushTokens(tokens: string[]): Promise<void>;
+  removeAllPushTokens(userId: string): Promise<void>;
+}
+
+export interface IAuditRepository {
+  record(e: Omit<R.AuditEntry, "id" | "createdAt">): Promise<void>;
+  list(q: R.PageQuery): Promise<R.PageResult<R.AuditEntry & { actorName: string | null }>>;
+}

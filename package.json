@@ -1,0 +1,25 @@
+{
+  "name": "bluforce",
+  "private": true,
+  "version": "1.0.0",
+  "description": "BLUFORCE — on-demand technician marketplace (customer + pro mobile app, admin web, API, Supabase).",
+  "workspaces": [
+    "packages/*",
+    "apps/api",
+    "apps/admin"
+  ],
+  "scripts": {
+    "setup": "npm install && cd apps/mobile && npm install",
+    "postinstall": "npm run build:shared",
+    "build:shared": "npm run build -w @bluforce/shared",
+    "dev:api": "npm run dev -w @bluforce/api",
+    "dev:admin": "npm run dev -w @bluforce/admin",
+    "dev:mobile": "cd apps/mobile && npx expo start",
+    "typecheck": "npm run typecheck --workspaces --if-present && cd apps/mobile && npx tsc --noEmit",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present"
+  },
+  "engines": {
+    "node": ">=20.12"
+  }
+}

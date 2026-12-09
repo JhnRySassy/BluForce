@@ -1,0 +1,33 @@
+# Minimal Supabase CLI config. Run `supabase init` in a fresh project to get the full file,
+# then keep these auth settings.
+project_id = "bluforce"
+
+[auth]
+site_url = "bluforce://"
+additional_redirect_urls = ["bluforce://auth/callback", "exp://**", "http://localhost:5173/auth/callback", "http://localhost:5173/auth/reset"]
+jwt_expiry = 3600
+enable_refresh_token_rotation = true
+refresh_token_reuse_interval = 10
+
+[auth.email]
+enabled = true
+enable_confirmations = true
+secure_password_change = true
+otp_length = 6
+otp_expiry = 3600
+
+# The mobile app accepts 6-digit codes. Make sure the Confirm signup, Magic link and
+# Reset password email templates include {{ .Token }} (the code) as well as the link.
+
+[auth.sms]
+enabled = true
+enable_confirmations = true
+
+[auth.mfa]
+max_enrolled_factors = 10
+[auth.mfa.totp]
+enroll_enabled = true
+verify_enabled = true
+
+[storage]
+file_size_limit = "10MiB"

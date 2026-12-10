@@ -1,5 +1,5 @@
 import { Image, View } from "react-native";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { catalog, photos } from "@/services";
 import { useBookingFlow } from "@/booking/BookingFlow";
@@ -20,6 +20,8 @@ import {
 import { Icon } from "@/design/Icon";
 import { C } from "@/design/tokens";
 import { Alert } from "react-native";
+import { useEffect } from "react";
+import { useCallback } from "react";
 
 /** Issue chips per service group (G1). */
 const ISSUES: Record<string, string[]> = {
@@ -98,8 +100,15 @@ export default function JobDetails() {
       Alert.alert(errorMessage(e));
     }
   }
+  useFocusEffect(
+    useCallback(() => {
+      if (!draft.serviceId) {
+        router.replace("/categories");
+      }
+    }, [draft.serviceId]),
+  );
+
   if (!draft.serviceId) {
-    router.replace("/categories");
     return null;
   }
   return (

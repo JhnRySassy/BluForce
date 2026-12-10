@@ -1,4 +1,10 @@
+import { Platform } from "react-native";
 import Svg, { Path } from "react-native-svg";
+
+/** Decorative icons are hidden from screen readers. Web uses aria-hidden; the native-only props make React warn on the DOM. */
+const HIDDEN = Platform.OS === "web"
+  ? ({ "aria-hidden": true } as const)
+  : ({ accessibilityElementsHidden: true, importantForAccessibility: "no-hide-descendants" } as const);
 
 /**
  * Icons from the design file: 24px grid, 2px stroke, round caps and joins.
@@ -91,7 +97,7 @@ export function Icon({ name, d, size = 24, color = "currentColor", width = 2, fi
 }) {
   const path = d ?? (name ? ICONS[name] : "");
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" {...HIDDEN}>
       <Path d={path} fill={fill} stroke={color} strokeWidth={width} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );

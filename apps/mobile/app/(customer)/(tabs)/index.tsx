@@ -148,9 +148,8 @@ export default function Home() {
         </T>
       </T>
 
-      <Tap
-        a11y="Search for a service"
-        onPress={() => router.push("/search")}
+      {/* Search pill: two sibling taps (not nested) so web renders valid <button>s. Same look as the design's .search. */}
+      <View
         style={{
           flexDirection: "row",
           alignItems: "center",
@@ -169,10 +168,16 @@ export default function Home() {
           elevation: 3,
         }}
       >
-        <Icon name="search" size={22} color={C.slate} />
-        <T s={15} w={600} c={C.slate} flex>
-          "Aircon not cooling…"
-        </T>
+        <Tap
+          a11y="Search for a service"
+          onPress={() => router.push("/search")}
+          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 12, alignSelf: "stretch" }}
+        >
+          <Icon name="search" size={22} color={C.slate} />
+          <T s={15} w={600} c={C.slate} flex>
+            "Aircon not cooling…"
+          </T>
+        </Tap>
         <Tap
           a11y="Search by voice"
           onPress={() =>
@@ -189,7 +194,7 @@ export default function Home() {
         >
           <Icon name="mic" size={20} color={C.volt} />
         </Tap>
-      </Tap>
+      </View>
 
       {live && <LiveCard b={live} />}
 

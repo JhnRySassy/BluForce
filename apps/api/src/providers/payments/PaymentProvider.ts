@@ -1,15 +1,38 @@
 import type { PaymentMethod } from "@bluforce/shared";
 
 export interface CheckoutRequest {
-  paymentId: string; bookingCode: string; amountCents: number; method: PaymentMethod; description: string;
+  paymentId: string;
+  bookingCode: string;
+  amountCents: number;
+  method: PaymentMethod;
+  description: string;
   customer: { name: string | null; email: string | null; phone: string | null };
-  successUrl: string; cancelUrl: string;
+  successUrl: string;
+  cancelUrl: string;
 }
-export interface CheckoutResult { providerRef: string; checkoutUrl: string | null; status: "pending" | "paid" | "cash_due"; providerPaymentId?: string }
-export interface RefundRequest { providerRef: string; providerPaymentId: string | null; amountCents: number; reason: string }
-export interface RefundResult { providerRef: string; status: "succeeded" | "pending" }
+export interface CheckoutResult {
+  providerRef: string;
+  checkoutUrl: string | null;
+  status: "pending" | "paid" | "cash_due";
+  providerPaymentId?: string;
+}
+export interface RefundRequest {
+  providerRef: string;
+  providerPaymentId: string | null;
+  amountCents: number;
+  reason: string;
+}
+export interface RefundResult {
+  providerRef: string;
+  status: "succeeded" | "pending";
+}
 export type WebhookEvent =
-  | { type: "payment.paid"; providerRef: string; providerPaymentId: string | null; amountCents: number }
+  | {
+      type: "payment.paid";
+      providerRef: string;
+      providerPaymentId: string | null;
+      amountCents: number;
+    }
   | { type: "payment.failed"; providerRef: string; reason: string }
   | { type: "ignored" };
 
@@ -20,7 +43,10 @@ export abstract class PaymentProvider {
   abstract createCheckout(req: CheckoutRequest): Promise<CheckoutResult>;
   abstract refund(req: RefundRequest): Promise<RefundResult>;
   /** Verifies the signature and normalises the gateway's webhook payload. Providers without webhooks keep this default. */
-  parseWebhook(_rawBody: Buffer, _headers: Record<string, string | string[] | undefined>): WebhookEvent {
+  parseWebhook(
+    _rawBody: Buffer,
+    _headers: Record<string, string | string[] | undefined>,
+  ): WebhookEvent {
     throw new Error(`${this.name} does not receive webhooks`);
   }
 }

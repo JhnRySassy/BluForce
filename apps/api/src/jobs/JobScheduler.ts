@@ -1,6 +1,12 @@
 import type { Logger } from "../core/logger";
 
-interface Job { name: string; everyMs: number; run: () => Promise<unknown>; timer?: NodeJS.Timeout; running: boolean }
+interface Job {
+  name: string;
+  everyMs: number;
+  run: () => Promise<unknown>;
+  timer?: NodeJS.Timeout;
+  running: boolean;
+}
 
 /** Minimal in-process scheduler. Run it on exactly one instance (RUN_JOBS=true); each job never overlaps itself. */
 export class JobScheduler {
@@ -15,11 +21,22 @@ export class JobScheduler {
       job.timer = setInterval(async () => {
         if (job.running) return;
         job.running = true;
-        try { await job.run(); } catch (err) { this.log.error({ err, job: job.name }, "job failed"); } finally { job.running = false; }
+        try {
+          await job.run();
+        } catch (err) {
+          this.log.error({ err, job: job.name }, "job failed");
+        } finally {
+          job.running = false;
+        }
       }, job.everyMs);
       job.timer.unref();
     }
-    this.log.info({ jobs: this.jobs.map((j) => j.name) }, "background jobs started");
+    this.log.info(
+      { jobs: this.jobs.map((j) => j.name) },
+      "background jobs started",
+    );
   }
-  stop(): void { for (const j of this.jobs) if (j.timer) clearInterval(j.timer); }
+  stop(): void {
+    for (const j of this.jobs) if (j.timer) clearInterval(j.timer);
+  }
 }

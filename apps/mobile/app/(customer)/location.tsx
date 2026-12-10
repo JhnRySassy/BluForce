@@ -12,17 +12,42 @@ export default function CustomerLocation() {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   return (
-    <LocationPicker back="/" busy={busy} onConfirm={async (a) => {
-      setBusy(true);
-      try {
-        if (edit) await account.updateAddress(edit, { line1: a.line1, city: a.city, lat: a.lat, lng: a.lng });
-        else {
-          const list = await account.addresses();
-          await account.addAddress({ label: list.length ? (list.some((x) => x.label === "Home") ? "Other" : "Home") : "Home", line1: a.line1, city: a.city, lat: a.lat, lng: a.lng, isDefault: true });
+    <LocationPicker
+      back="/"
+      busy={busy}
+      onConfirm={async (a) => {
+        setBusy(true);
+        try {
+          if (edit)
+            await account.updateAddress(edit, {
+              line1: a.line1,
+              city: a.city,
+              lat: a.lat,
+              lng: a.lng,
+            });
+          else {
+            const list = await account.addresses();
+            await account.addAddress({
+              label: list.length
+                ? list.some((x) => x.label === "Home")
+                  ? "Other"
+                  : "Home"
+                : "Home",
+              line1: a.line1,
+              city: a.city,
+              lat: a.lat,
+              lng: a.lng,
+              isDefault: true,
+            });
+          }
+          await qc.invalidateQueries({ queryKey: ["addresses"] });
+          router.back();
+        } catch (e) {
+          Alert.alert(errorMessage(e));
+        } finally {
+          setBusy(false);
         }
-        await qc.invalidateQueries({ queryKey: ["addresses"] });
-        router.back();
-      } catch (e) { Alert.alert(errorMessage(e)); } finally { setBusy(false); }
-    }} />
+      }}
+    />
   );
 }

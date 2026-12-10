@@ -8,7 +8,12 @@ const log = createLogger(env.LOG_LEVEL, env.NODE_ENV === "development");
 const container = new Container(env, log);
 const app = createApp(container);
 
-const server = app.listen(env.PORT, () => log.info({ port: env.PORT, payments: env.PAYMENTS_PROVIDER }, "BLUFORCE API listening"));
+const server = app.listen(env.PORT, () =>
+  log.info(
+    { port: env.PORT, payments: env.PAYMENTS_PROVIDER },
+    "BLUFORCE API listening",
+  ),
+);
 if (env.RUN_JOBS) container.scheduler.start();
 
 const shutdown = (signal: string) => {
@@ -19,4 +24,6 @@ const shutdown = (signal: string) => {
 };
 process.on("SIGTERM", () => shutdown("SIGTERM"));
 process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("unhandledRejection", (err) => log.error({ err }, "unhandled rejection"));
+process.on("unhandledRejection", (err) =>
+  log.error({ err }, "unhandled rejection"),
+);

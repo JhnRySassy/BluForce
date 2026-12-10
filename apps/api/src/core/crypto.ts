@@ -5,7 +5,8 @@ export class FieldCipher {
   private readonly key: Buffer | null;
   constructor(base64Key: string) {
     this.key = base64Key ? Buffer.from(base64Key, "base64") : null;
-    if (this.key && this.key.length !== 32) throw new Error("DATA_ENCRYPTION_KEY must decode to 32 bytes");
+    if (this.key && this.key.length !== 32)
+      throw new Error("DATA_ENCRYPTION_KEY must decode to 32 bytes");
   }
   encrypt(plain: string): string {
     if (!this.key) return `plain:${plain}`;
@@ -16,10 +17,18 @@ export class FieldCipher {
   }
   decrypt(value: string): string {
     if (value.startsWith("plain:")) return value.slice(6);
-    if (!this.key) throw new Error("Cannot decrypt without DATA_ENCRYPTION_KEY");
+    if (!this.key)
+      throw new Error("Cannot decrypt without DATA_ENCRYPTION_KEY");
     const [, iv, tag, data] = value.split(":");
-    const d = createDecipheriv("aes-256-gcm", this.key, Buffer.from(iv!, "base64"));
+    const d = createDecipheriv(
+      "aes-256-gcm",
+      this.key,
+      Buffer.from(iv!, "base64"),
+    );
     d.setAuthTag(Buffer.from(tag!, "base64"));
-    return Buffer.concat([d.update(Buffer.from(data!, "base64")), d.final()]).toString("utf8");
+    return Buffer.concat([
+      d.update(Buffer.from(data!, "base64")),
+      d.final(),
+    ]).toString("utf8");
   }
 }

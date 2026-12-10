@@ -1,6 +1,13 @@
 import { Route, Routes, useLocation } from "react-router-dom";
 import { useAuth } from "./auth/AuthProvider";
-import { AuthError, Forbidden, MfaEnroll, MfaVerify, ResetPassword, SignIn } from "./auth/AuthScreens";
+import {
+  AuthError,
+  Forbidden,
+  MfaEnroll,
+  MfaVerify,
+  ResetPassword,
+  SignIn,
+} from "./auth/AuthScreens";
 import { Layout } from "./components/Layout";
 import { OverviewPage } from "./pages/Overview";
 import { BookingsPage, BookingDetailPage } from "./pages/Bookings";
@@ -16,14 +23,25 @@ import { SettingsPage } from "./pages/Settings";
 export function App() {
   const { stage } = useAuth();
   const { pathname } = useLocation();
-  if (pathname === "/auth/reset" && stage !== "loading" && stage !== "signed_out") return <ResetPassword />;
+  if (
+    pathname === "/auth/reset" &&
+    stage !== "loading" &&
+    stage !== "signed_out"
+  )
+    return <ResetPassword />;
   switch (stage) {
-    case "loading": return <div className="center mut">Loading…</div>;
-    case "signed_out": return <SignIn />;
-    case "mfa_enroll": return <MfaEnroll />;
-    case "mfa_verify": return <MfaVerify />;
-    case "forbidden": return <Forbidden />;
-    case "error": return <AuthError />;
+    case "loading":
+      return <div className="center mut">Loading…</div>;
+    case "signed_out":
+      return <SignIn />;
+    case "mfa_enroll":
+      return <MfaEnroll />;
+    case "mfa_verify":
+      return <MfaVerify />;
+    case "forbidden":
+      return <Forbidden />;
+    case "error":
+      return <AuthError />;
   }
   return (
     <Routes>

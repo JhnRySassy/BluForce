@@ -10,10 +10,26 @@ export default function OnboardingLocation() {
   const { finish } = useOnboarding();
   const [busy, setBusy] = useState(false);
   return (
-    <LocationPicker back="/onboarding/setup" busy={busy} onConfirm={async (a) => {
-      setBusy(true);
-      try { await account.addAddress({ label: "Home", line1: a.line1, city: a.city, lat: a.lat, lng: a.lng, isDefault: true }); await finish(); }
-      catch (e) { Alert.alert(errorMessage(e)); setBusy(false); }
-    }} />
+    <LocationPicker
+      back="/onboarding/setup"
+      busy={busy}
+      onConfirm={async (a) => {
+        setBusy(true);
+        try {
+          await account.addAddress({
+            label: "Home",
+            line1: a.line1,
+            city: a.city,
+            lat: a.lat,
+            lng: a.lng,
+            isDefault: true,
+          });
+          await finish();
+        } catch (e) {
+          Alert.alert(errorMessage(e));
+          setBusy(false);
+        }
+      }}
+    />
   );
 }

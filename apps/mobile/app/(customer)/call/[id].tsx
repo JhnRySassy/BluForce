@@ -6,5 +6,16 @@ import { CallSheetView } from "@/screens/CallSheetView";
 export default function CallSheet() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const b = useBooking(id);
-  return <CallSheetView bookingId={id} side="customer" name={b.data?.pro?.fullName} sub={b.data ? `Verified pro · ${b.data.proSpecialty ?? b.data.service.name}` : null} />;
+  return (
+    <CallSheetView
+      bookingId={id}
+      side="customer"
+      name={b.data?.pro?.fullName}
+      sub={
+        b.data
+          ? `Verified pro · ${b.data.proSpecialty ?? b.data.service.name}`
+          : null
+      }
+    />
+  );
 }

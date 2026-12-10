@@ -8,11 +8,25 @@ export default function CustomerLayout() {
   return (
     <ThemeScope mode="customer">
       <BookingFlowProvider>
-        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.chalk } }}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: C.chalk },
+          }}
+        >
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="search" options={{ animation: "fade_from_bottom" }} />
-          <Stack.Screen name="call/[id]" options={{ presentation: "transparentModal", animation: "fade" }} />
-          <Stack.Screen name="logout" options={{ presentation: "transparentModal", animation: "fade" }} />
+          <Stack.Screen
+            name="search"
+            options={{ animation: "fade_from_bottom" }}
+          />
+          <Stack.Screen
+            name="call/[id]"
+            options={{ presentation: "transparentModal", animation: "fade" }}
+          />
+          <Stack.Screen
+            name="logout"
+            options={{ presentation: "transparentModal", animation: "fade" }}
+          />
         </Stack>
       </BookingFlowProvider>
     </ThemeScope>

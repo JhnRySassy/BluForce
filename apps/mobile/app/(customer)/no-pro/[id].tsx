@@ -21,27 +21,97 @@ export default function NoPro() {
     router.replace(to);
   };
   const opts: [IconName, string, string, () => void][] = [
-    ["search", "Widen the search", "Look for pros further away", () => restart("/book/review")],
-    ["calendar", "Pick another time", "Pros are often free later today", () => restart("/book/schedule")],
-    ["bell", "Notify me when a pro is free", "We’ll message you in your Inbox", () => router.replace("/inbox")],
+    [
+      "search",
+      "Widen the search",
+      "Look for pros further away",
+      () => restart("/book/review"),
+    ],
+    [
+      "calendar",
+      "Pick another time",
+      "Pros are often free later today",
+      () => restart("/book/schedule"),
+    ],
+    [
+      "bell",
+      "Notify me when a pro is free",
+      "We’ll message you in your Inbox",
+      () => router.replace("/inbox"),
+    ],
   ];
   return (
     <Screen pad={[20, 20, 20]} gap={18}>
-      <View style={{ alignItems: "center", gap: 14, paddingTop: 28, paddingHorizontal: 8, paddingBottom: 8 }}>
-        <View style={{ width: 96, height: 96, borderRadius: 99, backgroundColor: C.warnBg, alignItems: "center", justifyContent: "center" }}><Icon name="clock" size={44} color={C.warn} /></View>
-        <H s={30} lh={1.08} center>No pro accepted yet</H>
-        <T s={15} lh={1.55} c={C.slate} center style={{ maxWidth: 300 }}>Nobody nearby could take this right now. Your payment was released, and you can request again in one tap.</T>
+      <View
+        style={{
+          alignItems: "center",
+          gap: 14,
+          paddingTop: 28,
+          paddingHorizontal: 8,
+          paddingBottom: 8,
+        }}
+      >
+        <View
+          style={{
+            width: 96,
+            height: 96,
+            borderRadius: 99,
+            backgroundColor: C.warnBg,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <Icon name="clock" size={44} color={C.warn} />
+        </View>
+        <H s={30} lh={1.08} center>
+          No pro accepted yet
+        </H>
+        <T s={15} lh={1.55} c={C.slate} center style={{ maxWidth: 300 }}>
+          Nobody nearby could take this right now. Your payment was released,
+          and you can request again in one tap.
+        </T>
       </View>
       {opts.map(([ic, t, s, go]) => (
-        <Card key={t} onPress={go} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 16, minHeight: 68 }}>
-          <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.infoBg, alignItems: "center", justifyContent: "center" }}><Icon name={ic} size={22} color={C.blue} /></View>
-          <View style={{ flex: 1 }}><T w={700}>{t}</T><T s={13} mut>{s}</T></View>
+        <Card
+          key={t}
+          onPress={go}
+          style={{
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 12,
+            paddingVertical: 14,
+            paddingHorizontal: 16,
+            minHeight: 68,
+          }}
+        >
+          <View
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: 14,
+              backgroundColor: C.infoBg,
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <Icon name={ic} size={22} color={C.blue} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <T w={700}>{t}</T>
+            <T s={13} mut>
+              {s}
+            </T>
+          </View>
           <Icon name="next" size={18} color={C.night} />
         </Card>
       ))}
       <View style={{ marginTop: "auto", gap: 10 }}>
         <Btn title="Try again" onPress={() => restart("/book/review")} />
-        <Btn kind="line" title="Cancel request" onPress={() => router.replace("/")} />
+        <Btn
+          kind="line"
+          title="Cancel request"
+          onPress={() => router.replace("/")}
+        />
       </View>
     </Screen>
   );

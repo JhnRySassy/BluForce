@@ -1,131 +1,468 @@
-import type { ILedgerRepository, IPaymentRepository, IPromoRepository } from "./interfaces";
-import type { Credit, LedgerEntry, PageQuery, Payment, Payout, Promo, Refund } from "../domain/records";
+import type {
+  ILedgerRepository,
+  IPaymentRepository,
+  IPromoRepository,
+} from "./interfaces";
+import type {
+  Credit,
+  LedgerEntry,
+  PageQuery,
+  Payment,
+  Payout,
+  Promo,
+  Refund,
+} from "../domain/records";
 import { SupabaseRepository, toCamel, toSnake } from "./SupabaseRepository";
 
-export class SupabasePaymentRepository extends SupabaseRepository implements IPaymentRepository {
-  async create(p: Omit<Payment, "id" | "createdAt" | "refundedCents" | "failureReason" | "providerPaymentId">) {
-    return toCamel<Payment>(this.unwrap(await this.db.from("payments").insert(toSnake(p)).select("*").single(), "creating payment"));
+export class SupabasePaymentRepository
+  extends SupabaseRepository
+  implements IPaymentRepository
+{
+  async create(
+    p: Omit<
+      Payment,
+      | "id"
+      | "createdAt"
+      | "refundedCents"
+      | "failureReason"
+      | "providerPaymentId"
+    >,
+  ) {
+    return toCamel<Payment>(
+      this.unwrap(
+        await this.db.from("payments").insert(toSnake(p)).select("*").single(),
+        "creating payment",
+      ),
+    );
   }
   async findById(id: string) {
-    return toCamel<Payment>(this.maybe(await this.db.from("payments").select("*").eq("id", id).maybeSingle(), "loading payment")) ?? null;
+    return (
+      toCamel<Payment>(
+        this.maybe(
+          await this.db.from("payments").select("*").eq("id", id).maybeSingle(),
+          "loading payment",
+        ),
+      ) ?? null
+    );
   }
   async findByProviderRef(provider: string, ref: string) {
-    return toCamel<Payment>(this.maybe(await this.db.from("payments").select("*").eq("provider", provider).eq("provider_ref", ref).maybeSingle(), "loading payment")) ?? null;
+    return (
+      toCamel<Payment>(
+        this.maybe(
+          await this.db
+            .from("payments")
+            .select("*")
+            .eq("provider", provider)
+            .eq("provider_ref", ref)
+            .maybeSingle(),
+          "loading payment",
+        ),
+      ) ?? null
+    );
   }
   async listByBooking(bookingId: string) {
-    return this.many<Payment>(this.unwrap(await this.db.from("payments").select("*").eq("booking_id", bookingId).order("created_at"), "listing payments"));
+    return this.many<Payment>(
+      this.unwrap(
+        await this.db
+          .from("payments")
+          .select("*")
+          .eq("booking_id", bookingId)
+          .order("created_at"),
+        "listing payments",
+      ),
+    );
   }
   async update(id: string, patch: Partial<Payment>) {
-    return toCamel<Payment>(this.unwrap(await this.db.from("payments").update(toSnake(patch)).eq("id", id).select("*").single(), "updating payment"));
+    return toCamel<Payment>(
+      this.unwrap(
+        await this.db
+          .from("payments")
+          .update(toSnake(patch))
+          .eq("id", id)
+          .select("*")
+          .single(),
+        "updating payment",
+      ),
+    );
   }
   async list(q: PageQuery & { status?: string }) {
-    let query = this.db.from("payments").select("*, booking:bookings!inner(code, customer:profiles!bookings_customer_id_fkey(full_name))", { count: "exact" }).order("created_at", { ascending: false }).range(...this.range(q));
+    let query = this.db
+      .from("payments")
+      .select(
+        "*, booking:bookings!inner(code, customer:profiles!bookings_customer_id_fkey(full_name))",
+        { count: "exact" },
+      )
+      .order("created_at", { ascending: false })
+      .range(...this.range(q));
     if (q.status) query = query.eq("status", q.status);
     const res = await query;
-    const items = (this.unwrap(res, "listing payments") ?? []).map((r: any) => ({ ...toCamel<Payment>(r), bookingCode: r.booking?.code ?? "", customerName: r.booking?.customer?.full_name ?? null }));
+    const items = (this.unwrap(res, "listing payments") ?? []).map(
+      (r: any) => ({
+        ...toCamel<Payment>(r),
+        bookingCode: r.booking?.code ?? "",
+        customerName: r.booking?.customer?.full_name ?? null,
+      }),
+    );
     return { items, total: res.count ?? 0 };
   }
   async createRefund(r: Omit<Refund, "id" | "createdAt">) {
-    return toCamel<Refund>(this.unwrap(await this.db.from("refunds").insert(toSnake(r)).select("*").single(), "creating refund"));
+    return toCamel<Refund>(
+      this.unwrap(
+        await this.db.from("refunds").insert(toSnake(r)).select("*").single(),
+        "creating refund",
+      ),
+    );
   }
   async updateRefund(id: string, patch: Partial<Refund>) {
-    this.unwrap(await this.db.from("refunds").update(toSnake(patch)).eq("id", id), "updating refund");
+    this.unwrap(
+      await this.db.from("refunds").update(toSnake(patch)).eq("id", id),
+      "updating refund",
+    );
   }
   async listForCustomer(customerId: string, limit: number) {
-    const rows = this.unwrap(await this.db.from("payments").select("*, booking:bookings!inner(code, customer_id, service:services(name))").eq("booking.customer_id", customerId).in("status", ["paid", "refunded", "partially_refunded", "cash_collected"]).order("created_at", { ascending: false }).limit(limit), "listing transactions") ?? [];
-    return (rows as any[]).map((r) => ({ ...toCamel<Payment>(r), serviceName: r.booking?.service?.name ?? "Service", bookingCode: r.booking?.code ?? "" }));
+    const rows =
+      this.unwrap(
+        await this.db
+          .from("payments")
+          .select(
+            "*, booking:bookings!inner(code, customer_id, service:services(name))",
+          )
+          .eq("booking.customer_id", customerId)
+          .in("status", [
+            "paid",
+            "refunded",
+            "partially_refunded",
+            "cash_collected",
+          ])
+          .order("created_at", { ascending: false })
+          .limit(limit),
+        "listing transactions",
+      ) ?? [];
+    return (rows as any[]).map((r) => ({
+      ...toCamel<Payment>(r),
+      serviceName: r.booking?.service?.name ?? "Service",
+      bookingCode: r.booking?.code ?? "",
+    }));
   }
   async listRefunds(q: PageQuery) {
-    const res = await this.db.from("refunds").select("*, payment:payments!inner(booking_id, booking:bookings!inner(code))", { count: "exact" }).order("created_at", { ascending: false }).range(...this.range(q));
-    const items = (this.unwrap(res, "listing refunds") ?? []).map((r: any) => ({ ...toCamel<Refund>(r), bookingId: r.payment.booking_id, bookingCode: r.payment.booking.code }));
+    const res = await this.db
+      .from("refunds")
+      .select(
+        "*, payment:payments!inner(booking_id, booking:bookings!inner(code))",
+        { count: "exact" },
+      )
+      .order("created_at", { ascending: false })
+      .range(...this.range(q));
+    const items = (this.unwrap(res, "listing refunds") ?? []).map((r: any) => ({
+      ...toCamel<Refund>(r),
+      bookingId: r.payment.booking_id,
+      bookingCode: r.payment.booking.code,
+    }));
     return { items, total: res.count ?? 0 };
   }
 }
 
-export class SupabaseLedgerRepository extends SupabaseRepository implements ILedgerRepository {
+export class SupabaseLedgerRepository
+  extends SupabaseRepository
+  implements ILedgerRepository
+{
   async add(e: Omit<LedgerEntry, "id" | "createdAt">) {
-    return toCamel<LedgerEntry>(this.unwrap(await this.db.from("earnings_ledger").insert(toSnake(e)).select("*").single(), "writing ledger"));
+    return toCamel<LedgerEntry>(
+      this.unwrap(
+        await this.db
+          .from("earnings_ledger")
+          .insert(toSnake(e))
+          .select("*")
+          .single(),
+        "writing ledger",
+      ),
+    );
   }
   async balance(proId: string) {
-    const rows = this.unwrap(await this.db.rpc("pro_balance", { p_pro_id: proId }), "loading balance") as any[] | null;
+    const rows = this.unwrap(
+      await this.db.rpc("pro_balance", { p_pro_id: proId }),
+      "loading balance",
+    ) as any[] | null;
     const r = rows?.[0] ?? { available_cents: 0, pending_cents: 0 };
-    return { availableCents: Number(r.available_cents), pendingCents: Number(r.pending_cents) };
+    return {
+      availableCents: Number(r.available_cents),
+      pendingCents: Number(r.pending_cents),
+    };
   }
   async list(proId: string, q: PageQuery) {
-    const res = await this.db.from("earnings_ledger").select("*", { count: "exact" }).eq("pro_id", proId).order("created_at", { ascending: false }).range(...this.range(q));
-    return { items: this.many<LedgerEntry>(this.unwrap(res, "listing ledger")), total: res.count ?? 0 };
+    const res = await this.db
+      .from("earnings_ledger")
+      .select("*", { count: "exact" })
+      .eq("pro_id", proId)
+      .order("created_at", { ascending: false })
+      .range(...this.range(q));
+    return {
+      items: this.many<LedgerEntry>(this.unwrap(res, "listing ledger")),
+      total: res.count ?? 0,
+    };
   }
   async sumSince(proId: string, since: Date, kinds: LedgerEntry["kind"][]) {
-    const rows = this.unwrap(await this.db.from("earnings_ledger").select("amount_cents").eq("pro_id", proId).in("kind", kinds).gte("created_at", since.toISOString()), "summing ledger") ?? [];
-    return (rows as { amount_cents: number }[]).reduce((s, r) => s + r.amount_cents, 0);
+    const rows =
+      this.unwrap(
+        await this.db
+          .from("earnings_ledger")
+          .select("amount_cents")
+          .eq("pro_id", proId)
+          .in("kind", kinds)
+          .gte("created_at", since.toISOString()),
+        "summing ledger",
+      ) ?? [];
+    return (rows as { amount_cents: number }[]).reduce(
+      (s, r) => s + r.amount_cents,
+      0,
+    );
   }
   async hasEntryForBooking(bookingId: string, kind: LedgerEntry["kind"]) {
-    const res = await this.db.from("earnings_ledger").select("id", { count: "exact", head: true }).eq("booking_id", bookingId).eq("kind", kind);
+    const res = await this.db
+      .from("earnings_ledger")
+      .select("id", { count: "exact", head: true })
+      .eq("booking_id", bookingId)
+      .eq("kind", kind);
     this.unwrap(res, "checking ledger");
     return (res.count ?? 0) > 0;
   }
   async listSince(proId: string, since: Date) {
-    return this.many<LedgerEntry>(this.unwrap(await this.db.from("earnings_ledger").select("*").eq("pro_id", proId).gte("created_at", since.toISOString()).order("created_at"), "listing ledger"));
+    return this.many<LedgerEntry>(
+      this.unwrap(
+        await this.db
+          .from("earnings_ledger")
+          .select("*")
+          .eq("pro_id", proId)
+          .gte("created_at", since.toISOString())
+          .order("created_at"),
+        "listing ledger",
+      ),
+    );
   }
   async listForBooking(proId: string, bookingId: string) {
-    return this.many<LedgerEntry>(this.unwrap(await this.db.from("earnings_ledger").select("*").eq("pro_id", proId).eq("booking_id", bookingId).order("created_at"), "listing job earnings"));
+    return this.many<LedgerEntry>(
+      this.unwrap(
+        await this.db
+          .from("earnings_ledger")
+          .select("*")
+          .eq("pro_id", proId)
+          .eq("booking_id", bookingId)
+          .order("created_at"),
+        "listing job earnings",
+      ),
+    );
   }
-  async createPayout(p: Omit<Payout, "id" | "createdAt" | "providerRef" | "approvedBy">) {
-    return toCamel<Payout>(this.unwrap(await this.db.from("payouts").insert(toSnake(p)).select("*").single(), "creating payout"));
+  async createPayout(
+    p: Omit<Payout, "id" | "createdAt" | "providerRef" | "approvedBy">,
+  ) {
+    return toCamel<Payout>(
+      this.unwrap(
+        await this.db.from("payouts").insert(toSnake(p)).select("*").single(),
+        "creating payout",
+      ),
+    );
   }
   async findPayout(id: string) {
-    return toCamel<Payout>(this.maybe(await this.db.from("payouts").select("*").eq("id", id).maybeSingle(), "loading payout")) ?? null;
+    return (
+      toCamel<Payout>(
+        this.maybe(
+          await this.db.from("payouts").select("*").eq("id", id).maybeSingle(),
+          "loading payout",
+        ),
+      ) ?? null
+    );
   }
   async updatePayout(id: string, patch: Partial<Payout>) {
-    return toCamel<Payout>(this.unwrap(await this.db.from("payouts").update(toSnake(patch)).eq("id", id).select("*").single(), "updating payout"));
+    return toCamel<Payout>(
+      this.unwrap(
+        await this.db
+          .from("payouts")
+          .update(toSnake(patch))
+          .eq("id", id)
+          .select("*")
+          .single(),
+        "updating payout",
+      ),
+    );
   }
   async listPayouts(q: PageQuery & { proId?: string; status?: string }) {
-    let query = this.db.from("payouts").select("*, pro:profiles!payouts_pro_id_fkey(full_name)", { count: "exact" }).order("created_at", { ascending: false }).range(...this.range(q));
+    let query = this.db
+      .from("payouts")
+      .select("*, pro:profiles!payouts_pro_id_fkey(full_name)", {
+        count: "exact",
+      })
+      .order("created_at", { ascending: false })
+      .range(...this.range(q));
     if (q.proId) query = query.eq("pro_id", q.proId);
     if (q.status) query = query.eq("status", q.status);
     const res = await query;
-    return { items: (this.unwrap(res, "listing payouts") ?? []).map((r: any) => ({ ...toCamel<Payout>(r), proName: r.pro?.full_name ?? null })), total: res.count ?? 0 };
+    return {
+      items: (this.unwrap(res, "listing payouts") ?? []).map((r: any) => ({
+        ...toCamel<Payout>(r),
+        proName: r.pro?.full_name ?? null,
+      })),
+      total: res.count ?? 0,
+    };
   }
 }
 
-export class SupabasePromoRepository extends SupabaseRepository implements IPromoRepository {
+export class SupabasePromoRepository
+  extends SupabaseRepository
+  implements IPromoRepository
+{
   async findByCode(code: string) {
-    return toCamel<Promo>(this.maybe(await this.db.from("promos").select("*").eq("code", code).maybeSingle(), "loading promo")) ?? null;
+    return (
+      toCamel<Promo>(
+        this.maybe(
+          await this.db
+            .from("promos")
+            .select("*")
+            .eq("code", code)
+            .maybeSingle(),
+          "loading promo",
+        ),
+      ) ?? null
+    );
   }
   async findById(id: string) {
-    return toCamel<Promo>(this.maybe(await this.db.from("promos").select("*").eq("id", id).maybeSingle(), "loading promo")) ?? null;
+    return (
+      toCamel<Promo>(
+        this.maybe(
+          await this.db.from("promos").select("*").eq("id", id).maybeSingle(),
+          "loading promo",
+        ),
+      ) ?? null
+    );
   }
   async list(q: PageQuery) {
-    const res = await this.db.from("promos").select("*, promo_redemptions(count)", { count: "exact" }).order("created_at", { ascending: false }).range(...this.range(q));
-    return { items: (this.unwrap(res, "listing promos") ?? []).map((r: any) => ({ ...toCamel<Promo>(r), redemptions: r.promo_redemptions?.[0]?.count ?? 0 })), total: res.count ?? 0 };
+    const res = await this.db
+      .from("promos")
+      .select("*, promo_redemptions(count)", { count: "exact" })
+      .order("created_at", { ascending: false })
+      .range(...this.range(q));
+    return {
+      items: (this.unwrap(res, "listing promos") ?? []).map((r: any) => ({
+        ...toCamel<Promo>(r),
+        redemptions: r.promo_redemptions?.[0]?.count ?? 0,
+      })),
+      total: res.count ?? 0,
+    };
   }
-  async create(p: Omit<Promo, "id" | "createdAt" | "isActive">, createdBy: string) {
-    return toCamel<Promo>(this.unwrap(await this.db.from("promos").insert({ ...toSnake(p), created_by: createdBy }).select("*").single(), "creating promo"));
+  async create(
+    p: Omit<Promo, "id" | "createdAt" | "isActive">,
+    createdBy: string,
+  ) {
+    return toCamel<Promo>(
+      this.unwrap(
+        await this.db
+          .from("promos")
+          .insert({ ...toSnake(p), created_by: createdBy })
+          .select("*")
+          .single(),
+        "creating promo",
+      ),
+    );
   }
-  async setActive(id: string, isActive: boolean) { this.unwrap(await this.db.from("promos").update({ is_active: isActive }).eq("id", id), "updating promo"); }
+  async setActive(id: string, isActive: boolean) {
+    this.unwrap(
+      await this.db.from("promos").update({ is_active: isActive }).eq("id", id),
+      "updating promo",
+    );
+  }
   async countRedemptions(promoId: string, userId?: string) {
-    let q = this.db.from("promo_redemptions").select("id", { count: "exact", head: true }).eq("promo_id", promoId);
+    let q = this.db
+      .from("promo_redemptions")
+      .select("id", { count: "exact", head: true })
+      .eq("promo_id", promoId);
     if (userId) q = q.eq("user_id", userId);
-    const res = await q; this.unwrap(res, "counting redemptions");
+    const res = await q;
+    this.unwrap(res, "counting redemptions");
     return res.count ?? 0;
   }
-  async redeem(r: { promoId: string; userId: string; bookingId: string; discountCents: number }) {
-    this.unwrap(await this.db.from("promo_redemptions").insert(toSnake(r)), "redeeming promo");
+  async redeem(r: {
+    promoId: string;
+    userId: string;
+    bookingId: string;
+    discountCents: number;
+  }) {
+    this.unwrap(
+      await this.db.from("promo_redemptions").insert(toSnake(r)),
+      "redeeming promo",
+    );
   }
-  async releaseRedemption(bookingId: string) { this.unwrap(await this.db.from("promo_redemptions").delete().eq("booking_id", bookingId), "releasing promo"); }
+  async releaseRedemption(bookingId: string) {
+    this.unwrap(
+      await this.db
+        .from("promo_redemptions")
+        .delete()
+        .eq("booking_id", bookingId),
+      "releasing promo",
+    );
+  }
   async listActiveCredits(userId: string, now: Date) {
-    const rows = this.unwrap(await this.db.from("wallet_credits").select("*").eq("user_id", userId).or(`expires_at.is.null,expires_at.gt.${now.toISOString()}`).order("expires_at", { ascending: true, nullsFirst: false }), "listing credits") ?? [];
-    return this.many<Credit>(rows).filter((c) => c.consumedCents < c.amountCents);
+    const rows =
+      this.unwrap(
+        await this.db
+          .from("wallet_credits")
+          .select("*")
+          .eq("user_id", userId)
+          .or(`expires_at.is.null,expires_at.gt.${now.toISOString()}`)
+          .order("expires_at", { ascending: true, nullsFirst: false }),
+        "listing credits",
+      ) ?? [];
+    return this.many<Credit>(rows).filter(
+      (c) => c.consumedCents < c.amountCents,
+    );
   }
-  async addCredit(c: { userId: string; amountCents: number; reason: string; createdBy: string | null; expiresAt: string | null }) {
-    return toCamel<Credit>(this.unwrap(await this.db.from("wallet_credits").insert(toSnake(c)).select("*").single(), "adding credit"));
+  async addCredit(c: {
+    userId: string;
+    amountCents: number;
+    reason: string;
+    createdBy: string | null;
+    expiresAt: string | null;
+  }) {
+    return toCamel<Credit>(
+      this.unwrap(
+        await this.db
+          .from("wallet_credits")
+          .insert(toSnake(c))
+          .select("*")
+          .single(),
+        "adding credit",
+      ),
+    );
   }
   async consumeCredit(id: string, cents: number) {
-    const cur = toCamel<Credit>(this.unwrap(await this.db.from("wallet_credits").select("*").eq("id", id).single(), "loading credit"));
-    this.unwrap(await this.db.from("wallet_credits").update({ consumed_cents: Math.min(cur.amountCents, cur.consumedCents + cents) }).eq("id", id), "consuming credit");
+    const cur = toCamel<Credit>(
+      this.unwrap(
+        await this.db.from("wallet_credits").select("*").eq("id", id).single(),
+        "loading credit",
+      ),
+    );
+    this.unwrap(
+      await this.db
+        .from("wallet_credits")
+        .update({
+          consumed_cents: Math.min(cur.amountCents, cur.consumedCents + cents),
+        })
+        .eq("id", id),
+      "consuming credit",
+    );
   }
   async listAvailable(now: Date) {
     const iso = now.toISOString();
-    return this.many<Promo>(this.unwrap(await this.db.from("promos").select("*").eq("is_active", true).lte("starts_at", iso).or(`ends_at.is.null,ends_at.gt.${iso}`).order("created_at", { ascending: false }).limit(20), "listing promos"));
+    return this.many<Promo>(
+      this.unwrap(
+        await this.db
+          .from("promos")
+          .select("*")
+          .eq("is_active", true)
+          .lte("starts_at", iso)
+          .or(`ends_at.is.null,ends_at.gt.${iso}`)
+          .order("created_at", { ascending: false })
+          .limit(20),
+        "listing promos",
+      ),
+    );
   }
 }

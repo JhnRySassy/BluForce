@@ -1,110 +1,94 @@
 import { useEffect, useState } from "react";
-import { Switch, View } from "react-native";
+import { Alert, View } from "react-native";
 import { router } from "expo-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { OfferDTO } from "@bluforce/shared";
-import { api, errorMessage } from "@/lib/api";
-import { peso, when, shortDate } from "@/lib/format";
-import { currentPosition } from "@/hooks/useLocation";
-import { useRealtimeInvalidate } from "@/hooks/useRealtime";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/providers/AuthProvider";
-import { Button, Card, Empty, ErrorBox, Notice, Row, Screen, Section, Text } from "@/components/ui";
-import { palette, space } from "@/theme";
+import { pro } from "@/services";
+import { errorMessage } from "@/lib/api";
+import { currentPosition } from "@/hooks/useLocation";
+import { useDashboard } from "@/hooks/usePro";
+import { clock, km, pesoWhole, shortName, time } from "@/lib/format";
+import { Card, Circle, ErrorNote, Lbl, Row, Screen, Skeleton, T, Tap } from "@/design/kit";
+import { Icon } from "@/design/Icon";
+import { C } from "@/design/tokens";
 
-interface Dashboard {
-  isOnline: boolean; verificationStatus: string; suspendedUntil: string | null; suspensionReason: string | null;
-  todayEarningsCents: number; ratingAvg: number; ratingCount: number; completedJobs: number; acceptanceRate: number | null;
-  availableBalanceCents: number; upcomingCount: number;
-}
+const greet = () => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; };
 
-function Countdown({ until }: { until: string }) {
+/** P2 · Pro home (BF-T-Home) */
+export default function ProHome() {
+  const { profile, switchMode } = useAuth();
+  const qc = useQueryClient();
+  const q = useDashboard();
+  const d = q.data;
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [busy, setBusy] = useState(false);
+  const on = online ?? d?.isOnline ?? false;
+  useEffect(() => { if (d) setOnline(null); }, [d?.isOnline]); // eslint-disable-line react-hooks/exhaustive-deps
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
-  const s = Math.max(0, Math.round((new Date(until).getTime() - now) / 1000));
-  return <Text variant="h2" color={s <= 10 ? palette.bad : palette.volt}>{s}s</Text>;
-}
-
-/** P2 · Pro home: go online, see offers (60-second window), today’s stats. */
-export default function ProHome() {
-  const { profile } = useAuth(); const qc = useQueryClient();
-  const dash = useQuery({ queryKey: ["pro-dashboard"], queryFn: () => api.get<Dashboard>("/pro/dashboard") });
-  const offers = useQuery({ queryKey: ["offers"], queryFn: () => api.get<OfferDTO[]>("/pro/offers"), refetchInterval: dash.data?.isOnline ? 10_000 : false });
-  useRealtimeInvalidate("booking_offers", profile ? `pro_id=eq.${profile.id}` : undefined, [["offers"]], !!profile);
-  const [err, setErr] = useState<string | null>(null);
-
-  const status = useMutation({
-    mutationFn: async (online: boolean) => {
-      const pos = online ? await currentPosition() : null;
-      if (online && !pos) throw new Error("Turn on location so we can send you nearby jobs.");
-      return api.patch("/pro/status", { online, ...(pos ?? {}) });
-    },
-    onSuccess: () => { setErr(null); void qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); void qc.invalidateQueries({ queryKey: ["offers"] }); },
-    onError: (e) => setErr(errorMessage(e)),
-  });
-  // Keep location fresh while online so matching uses the right distance.
-  useEffect(() => {
-    if (!dash.data?.isOnline) return;
-    const t = setInterval(async () => { const pos = await currentPosition().catch(() => null); if (pos) await api.patch("/pro/status", { online: true, ...pos }).catch(() => undefined); }, 120_000);
-    return () => clearInterval(t);
-  }, [dash.data?.isOnline]);
-
-  const respond = useMutation({
-    mutationFn: async ({ id, accept }: { id: string; accept: boolean }) => (accept ? api.post<{ id: string }>(`/pro/offers/${id}/accept`) : api.post(`/pro/offers/${id}/decline`)),
-    onSuccess: (res, v) => {
-      void qc.invalidateQueries({ queryKey: ["offers"] }); void qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); void qc.invalidateQueries({ queryKey: ["jobs"] });
-      const offer = offers.data?.find((o) => o.id === v.id);
-      if (v.accept && offer) router.push(`/pro/job/${(res as { id?: string } | undefined)?.id ?? offer.bookingId}`);
-    },
-    onError: (e) => { setErr(errorMessage(e)); void qc.invalidateQueries({ queryKey: ["offers"] }); },
-  });
-
-  const d = dash.data;
-  const suspended = d?.suspendedUntil && new Date(d.suspendedUntil) > new Date();
+  const suspended = d?.verificationStatus === "suspended";
+  async function toggle() {
+    if (suspended) return;
+    const next = !on; setOnline(next); setBusy(true);
+    try { await pro.setStatus(next, next ? await currentPosition().catch(() => null) : null); await qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); }
+    catch (e) { setOnline(!next); Alert.alert(errorMessage(e)); } finally { setBusy(false); }
+  }
+  const left = d?.offer ? Math.max(0, Math.round((new Date(d.offer.expiresAt).getTime() - now) / 1000)) : 0;
+  const [first, ...rest] = d?.schedule ?? [];
   return (
-    <Screen refreshing={dash.isRefetching} onRefresh={() => { void dash.refetch(); void offers.refetch(); }}>
-      <Text variant="label">Hi {profile?.fullName?.split(" ")[0]}</Text>
-      {suspended ? (
-        <Notice tone="bad">Your account is paused until {shortDate(d!.suspendedUntil!)}. {d!.suspensionReason}</Notice>
-      ) : (
-        <Card style={{ backgroundColor: d?.isOnline ? palette.volt : palette.navy2 }}>
-          <Row justify="space-between">
-            <View style={{ flex: 1 }}>
-              <Text variant="title" color={d?.isOnline ? palette.navy : palette.white}>{d?.isOnline ? "You’re online" : "You’re offline"}</Text>
-              <Text color={d?.isOnline ? palette.navy : palette.mutDark}>{d?.isOnline ? "Job offers will appear here." : "Go online to receive job offers."}</Text>
-            </View>
-            <Switch accessibilityLabel="Online" value={!!d?.isOnline} disabled={status.isPending || !d} onValueChange={(v) => status.mutate(v)} trackColor={{ true: palette.navy, false: palette.navy3 }} thumbColor={palette.white} />
-          </Row>
-        </Card>
+    <Screen nav refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+      <Row>
+        <View><Lbl>{greet()}</Lbl><T d s={26}>{shortName(profile?.fullName) || "Pro"}</T></View>
+        <Circle icon="bell" a11y="Notifications" onPress={() => router.push("/pro/notifications")} />
+      </Row>
+      <Tap onPress={() => void switchMode("customer").catch((e) => Alert.alert(errorMessage(e)))} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 16, borderRadius: 999, backgroundColor: C.pNav, borderWidth: 1, borderColor: C.p3 }}>
+        <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: C.volt }} />
+        <T s={13} w={800}>PRO MODE</T><T s={13} w={700} c={C.pFaint}>· Switch to Customer</T>
+      </Tap>
+      {suspended && <ErrorNote message={`Your account is paused${d?.suspendedUntil ? ` until ${time(d.suspendedUntil)}` : ""}. ${d?.suspensionReason ?? "Contact support to learn more."}`} />}
+      <Tap role="switch" a11y={on ? "You're online" : "You're offline"} onPress={toggle} disabled={busy || suspended}
+        style={{ flexDirection: "row", alignItems: "center", gap: 14, padding: 18, borderRadius: 26, backgroundColor: on ? C.go : C.p1 }}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <T s={18} w={700}>{on ? "You're online" : "You're offline"}</T>
+          <T s={13} c="rgba(255,255,255,.85)">{on ? `Receiving jobs within ${d?.travelRadiusKm ?? 5} km` : d?.vacationMode ? "Vacation mode is on" : "Go online to get job requests"}</T>
+        </View>
+        <View style={{ width: 66, height: 36, borderRadius: 999, backgroundColor: on ? C.volt : C.p3 }}><View style={{ position: "absolute", top: 4, left: on ? 34 : 4, width: 28, height: 28, borderRadius: 999, backgroundColor: C.night }} /></View>
+      </Tap>
+      {on && d?.offer && left > 0 && (
+        <Tap onPress={() => router.push("/pro/request")} style={{ padding: 18, borderRadius: 24, backgroundColor: C.volt, flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: C.night, alignItems: "center", justifyContent: "center" }}><Icon name="bolt" size={22} color={C.volt} /></View>
+          <View style={{ flex: 1 }}><T w={700} c={C.night}>New job request</T><T s={13} c={C.night}>{d.offer.serviceName}{d.offer.distanceKm != null ? ` · ${km(d.offer.distanceKm)}` : ""} · {clock(left)} left</T></View>
+          <Icon name="next" size={20} color={C.night} />
+        </Tap>
       )}
-      {err && <ErrorBox message={err} />}
-
-      {offers.data && offers.data.length > 0 && (
-        <Section title="New job offers">
-          {offers.data.map((o) => (
-            <Card key={o.id} style={{ borderColor: palette.volt, borderWidth: 2 }}>
-              <Row justify="space-between"><Text variant="label">{o.booking.code}</Text><Countdown until={o.expiresAt} /></Row>
-              <Text variant="h2">{o.booking.service.name}{o.booking.quantity > 1 ? ` × ${o.booking.quantity}` : ""}</Text>
-              <Text muted>{o.booking.address.city}{o.booking.distanceKm != null ? ` · ${o.booking.distanceKm.toFixed(1)} km away` : ""} · {when(o.booking.scheduledAt)}</Text>
-              <Text numberOfLines={3}>{o.booking.description}</Text>
-              <Row justify="space-between"><Text muted>You earn</Text><Text variant="title" color={palette.volt}>{peso(o.booking.proEarningsCents)}</Text></Row>
-              <Row>
-                <Button kind="outline" title="Decline" style={{ flex: 1 }} disabled={respond.isPending} onPress={() => respond.mutate({ id: o.id, accept: false })} />
-                <Button kind="accent" title="Accept" style={{ flex: 1 }} loading={respond.isPending && respond.variables?.id === o.id && respond.variables.accept} onPress={() => respond.mutate({ id: o.id, accept: true })} />
-              </Row>
-            </Card>
-          ))}
-        </Section>
-      )}
-      {d?.isOnline && offers.data?.length === 0 && <Empty title="Waiting for jobs" body="Stay online. We’ll send a notification when a job comes in." />}
-
-      {d && (
-        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
-          {[["Today", peso(d.todayEarningsCents)], ["Available", peso(d.availableBalanceCents)], ["Rating", d.ratingCount ? `★ ${d.ratingAvg.toFixed(1)}` : "New"], ["Acceptance", d.acceptanceRate == null ? "—" : `${d.acceptanceRate}%`]].map(([k, v]) => (
-            <Card key={k} style={{ flexBasis: "47%", flexGrow: 1 }}><Text variant="label">{k}</Text><Text variant="h2">{v}</Text></Card>
-          ))}
+      {q.isLoading ? <Skeleton h={110} /> : (
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <Card style={{ flex: 1, padding: 16, gap: 4 }}><Lbl>Today</Lbl><T d s={26}>{pesoWhole(d?.todayEarningsCents ?? 0)}</T><T s={12} w={700} c={C.pGreen}>{d?.todayJobs ?? 0} job{d?.todayJobs === 1 ? "" : "s"} done</T></Card>
+          <Card style={{ flex: 1, padding: 16, gap: 4 }}><Lbl>Rating</Lbl><T d s={26}>{d?.ratingCount ? `${d.ratingAvg.toFixed(1)} ★` : "New"}</T><T s={12} c={C.pm}>Acceptance {d?.acceptanceRate != null ? `${Math.round(d.acceptanceRate * 100)}%` : "—"}</T></Card>
         </View>
       )}
-      {d && d.upcomingCount > 0 && <Button kind="outline" title={`${d.upcomingCount} upcoming job(s)`} onPress={() => router.push("/pro/jobs")} />}
+      <Row><T d s={20}>Today's schedule</T><T s={14} w={800} c={C.volt} onPress={() => router.push("/pro/jobs")}>All jobs</T></Row>
+      {!q.isLoading && !first && <Card style={{ padding: 16 }}><T s={14} c={C.pm}>No jobs scheduled today. {on ? "New requests will pop up here." : "Go online to get requests."}</T></Card>}
+      {first && (
+        <Card onPress={() => router.push(`/pro/job/${first.id}`)} style={{ padding: 16, gap: 10 }}>
+          <Row><T s={11} w={800} ls={0.1} c={C.volt}>{first.status === "IN_PROGRESS" ? "● IN PROGRESS" : `NEXT · ${first.at ? time(first.at).toUpperCase() : "ASAP"}`}</T><T s={12} c={C.pm}>{km(first.distanceKm)}</T></Row>
+          <T s={16} w={700}>{first.serviceName}{first.quantity > 1 ? ` · ${first.quantity} units` : ""}</T>
+          <T s={13} c={C.pm}>{shortName(first.customerName)} · {first.place}</T>
+        </Card>
+      )}
+      {rest.map((s) => (
+        <Card key={s.id} onPress={() => router.push(`/pro/job/${s.id}`)} style={{ padding: 16, gap: 6 }}>
+          <Row><T s={11} w={800} ls={0.1} c={C.pm}>{s.at ? time(s.at).toUpperCase() : "ASAP"}</T><T s={12} c={C.pm}>{km(s.distanceKm)}</T></Row>
+          <T s={16} w={700}>{s.serviceName}</T>
+          <T s={13} c={C.pm}>{shortName(s.customerName)} · {s.place}</T>
+        </Card>
+      ))}
+      {d?.hotZone && (
+        <Card style={{ padding: 16, flexDirection: "row", gap: 12, alignItems: "center" }}>
+          <Icon name="trend" size={24} color={C.volt} />
+          <View style={{ flex: 1 }}><T w={700}>Hot zone: {d.hotZone.area}</T><T s={12} c={C.pm}>High demand {d.hotZone.window} today</T></View>
+        </Card>
+      )}
     </Screen>
   );
 }

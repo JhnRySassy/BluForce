@@ -30,7 +30,7 @@ export class DisputeService {
     private readonly clock: Clock,
   ) {}
 
-  async open(userId: string, bookingId: string, input: { type: DisputeType; reason: string; details: string }): Promise<DisputeDTO> {
+  async open(userId: string, bookingId: string, input: { type: DisputeType; reason: string; details: string; photoPaths?: string[] }): Promise<DisputeDTO> {
     const b = assertFound(await this.bookings.findById(bookingId), "Booking");
     const isCustomer = b.customerId === userId, isPro = b.proId === userId;
     if (!isCustomer && !isPro) throw new ForbiddenError("You’re not part of this booking.");
@@ -42,7 +42,8 @@ export class DisputeService {
       const moved = await this.bookings.transition(bookingId, b.status, "DISPUTED", { id: userId, role: "customer" }, input.reason);
       if (!moved) throw new BusinessRuleError("cannot_dispute", "You can dispute a job while it’s in progress or waiting for your confirmation.");
     }
-    const d = await this.disputes.create({ bookingId, type: input.type, openedBy: userId, reason: input.reason, details: input.details });
+    const photoPaths = (input.photoPaths ?? []).filter((p) => p.startsWith(`${userId}/`) && !p.includes(".."));
+    const d = await this.disputes.create({ bookingId, type: input.type, openedBy: userId, reason: input.reason, details: input.details, photoPaths });
     return this.present(d, b);
   }
 

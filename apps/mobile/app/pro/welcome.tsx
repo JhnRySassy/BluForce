@@ -1,56 +1,42 @@
-import { router } from "expo-router";
 import { View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import { Alert } from "react-native";
 import { useAuth } from "@/providers/AuthProvider";
-import { IconTile, PBack, PButton, PCard, PLabel, PMut, PScreen, PText, Stripe } from "@/components/pro";
-import { fonts, palette } from "@/theme";
+import { account } from "@/services";
+import { errorMessage } from "@/lib/api";
+import { Btn, Card, Lbl, Screen, Stripe, T, Tap, Top } from "@/design/kit";
+import { Ln, Need, ProTag } from "@/design/pro";
+import { C } from "@/design/tokens";
 
-const PERKS = [
-  { icon: "location-outline" as const, t: "Job requests near you", d: "From customers inside your service area" },
-  { icon: "wallet-outline" as const, t: "Keep 85% of every job", d: "Platform fee is 15%. Promos don’t lower your share." },
-  { icon: "cash-outline" as const, t: "Cash out to GCash or bank", d: "See every job’s earnings in the app" },
-];
-const NEEDS = ["Government ID + selfie", "NBI clearance", "Skills or certificates", "GCash or bank account", "15-min orientation & quiz"];
-
-/** P0 · Welcome to BLUFORCE Pro (design: BF-T-Welcome) */
-export default function ProWelcome() {
-  const { profile, switchMode } = useAuth();
+/** P0 · Welcome to BLUFORCE Pro (BF-T-Welcome) */
+export default function Welcome() {
+  const { profile, switchMode, setProfile } = useAuth();
+  // "Not now" goes back to booking services: switch modes, or add Customer mode first if this account never had it.
+  const notNow = () => void (profile?.isCustomer ? switchMode("customer") : account.enableRole("customer").then(setProfile)).catch((e) => Alert.alert(errorMessage(e)));
   return (
-    <PScreen footer={<>
-      <PButton title="Start verification" icon="chevron-forward" onPress={() => router.push("/pro/verify")} />
-      {profile?.isCustomer && <PButton kind="ghost" title="Not now" onPress={() => switchMode("customer")} />}
-    </>}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 48 }}>
-        {profile?.isCustomer ? <PBack onPress={() => switchMode("customer")} /> : null}
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-          <PText size={12} weight="xbold" color={palette.proMut} style={{ letterSpacing: 1.4 }}>BLUFORCE</PText>
-          <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: palette.volt }}><PText size={12} weight="xbold" color={palette.navy}>Pro</PText></View>
-        </View>
-      </View>
+    <Screen pad={[20, 20, 28]} gap={18}>
+      <Top onBack={notNow}><ProTag /></Top>
       <View style={{ gap: 12 }}>
-        <Stripe />
-        <PText size={34} weight="display">Welcome to{"\n"}BLUFORCE Pro</PText>
-        <PMut size={15}>Get matched with customers near you who need your skills. Let’s get you verified so you can start taking jobs.</PMut>
+        <Stripe width={64} h={6} />
+        <T d s={34} lh={1.05}>{"Welcome to\nBLUFORCE Pro"}</T>
+        <T s={15} lh={1.55} c={C.pm}>Get matched with customers near you who need your skills. Let’s get you verified so you can start taking jobs.</T>
       </View>
-      <PCard style={{ paddingHorizontal: 16, paddingVertical: 4 }}>
-        {PERKS.map((p, i) => (
-          <View key={p.t} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, borderBottomWidth: i < PERKS.length - 1 ? 1 : 0, borderColor: palette.navy3, paddingVertical: 8 }}>
-            <IconTile icon={p.icon} />
-            <View style={{ flex: 1 }}><PText size={15} weight="bold">{p.t}</PText><PMut size={12}>{p.d}</PMut></View>
-          </View>
-        ))}
-      </PCard>
+      <Card style={{ paddingVertical: 4, paddingHorizontal: 16 }}>
+        <Ln d="M12 21s7-6 7-11a7 7 0 10-14 0c0 5 7 11 7 11zM12 12a2 2 0 100-4 2 2 0 000 4z" title="Job requests near you" sub="From customers inside your service area" />
+        <Ln icon="peso" title="Keep 85% of every job" sub="Platform fee is 15%. Promos don’t lower your share." />
+        <Ln icon="cash" title="Cash out to GCash or bank" sub="See every job’s earnings in the app" last />
+      </Card>
       <View style={{ gap: 10 }}>
-        <PLabel>What you’ll need</PLabel>
+        <Lbl>What you’ll need</Lbl>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          {NEEDS.map((n) => (
-            <View key={n} style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 34, paddingHorizontal: 12, borderRadius: 999, backgroundColor: palette.navy2, borderWidth: 1, borderColor: palette.navy4 }}>
-              <Ionicons name="checkmark" size={14} color={palette.volt} /><PText size={12} weight="bold" style={{ fontFamily: fonts.bodyBold }}>{n}</PText>
-            </View>
-          ))}
+          {["Government ID + selfie", "NBI clearance", "Skills or certificates", "GCash or bank account", "15-min orientation & quiz"].map((n) => <Need key={n} label={n} />)}
         </View>
-        <PMut size={12}>Review takes 1–2 business days after everything is in.</PMut>
+        <T s={12} lh={1.5} c={C.pm}>Review takes 1–2 business days after everything is in.</T>
       </View>
-    </PScreen>
+      <View style={{ marginTop: "auto", gap: 4 }}>
+        <Btn kind="volt" title="Start verification" iconRight="arrow" onPress={() => router.push("/pro/verify")} />
+        <Tap onPress={notNow} style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}><T s={14} w={700} c={C.pm}>Not now</T></Tap>
+      </View>
+    </Screen>
   );
 }

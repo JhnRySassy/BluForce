@@ -4,6 +4,7 @@ import type { ProfileDTO } from "@bluforce/shared";
 import { supabase } from "@/lib/supabase";
 import { api } from "@/lib/api";
 import { registerForPush } from "@/lib/push";
+import { registerDevice } from "@/lib/device";
 
 /**
  * loading     → restoring the saved session
@@ -39,7 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const me = await api.get<ProfileDTO>("/me");
       setProfile(me); setError(null);
       setStage(me.fullName ? "ready" : "onboarding");
-      if (me.fullName) void registerForPush().catch(() => undefined);
+      if (me.fullName) { void registerForPush().catch(() => undefined); void registerDevice().catch(() => undefined); }
       return me;
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn’t load your account.");

@@ -24,15 +24,23 @@ export class JobService {
     const offers = await this.offers.listPendingForPro(proId);
     return Promise.all(offers.map(async (o) => {
       const b = assertFound(await this.bookings.findById(o.bookingId), "Booking");
-      const s = await this.catalog.findService(b.serviceId);
+      const [s, full] = await Promise.all([this.catalog.findService(b.serviceId), this.presenter.present(b, "pro", true)]);
       return {
         id: o.id, bookingId: b.id, expiresAt: o.expiresAt,
-        booking: { code: b.code, service: { id: b.serviceId, name: s?.name ?? "Service" }, address: { label: b.address.label, line1: b.address.city, city: b.address.city, lat: b.lat, lng: b.lng }, description: b.description, scheduledAt: b.scheduledAt, quantity: b.quantity, proEarningsCents: b.proEarningsCents, distanceKm: o.distanceKm },
+        booking: {
+          code: b.code, service: { id: b.serviceId, name: s?.name ?? "Service" }, address: { label: b.address.label, line1: b.address.city, city: b.address.city, lat: b.lat, lng: b.lng },
+          description: b.description, scheduledAt: b.scheduledAt, quantity: b.quantity, proEarningsCents: b.proEarningsCents, distanceKm: o.distanceKm,
+          // P3 shows the customer's first name + initial and their rating from other pros; the exact address stays hidden until accepted.
+          customerName: full.customer.fullName, customerRating: full.customerRating ?? null, variant: b.variant ?? null,
+        },
       };
     }));
   }
   accept(proId: string, offerId: string) { return this.matching.accept(proId, offerId).then((b) => this.presenter.present(b, "pro")); }
-  decline(proId: string, offerId: string) { return this.matching.decline(proId, offerId); }
+  async decline(proId: string, offerId: string, reason?: string) {
+    await this.matching.decline(proId, offerId);
+    if (reason) await this.offers.setDeclineReason(offerId, reason);
+  }
 
   async list(proId: string, scope: "upcoming" | "active" | "past", page: number, pageSize: number) {
     const map: Record<typeof scope, BookingStatus[]> = {
@@ -44,7 +52,16 @@ export class JobService {
     return { items: await Promise.all(res.items.map((b) => this.presenter.present(b, "pro"))), total: res.total, page, pageSize };
   }
 
-  async get(proId: string, id: string): Promise<BookingDTO> { return this.presenter.present(await this.assigned(proId, id), "pro"); }
+  async get(proId: string, id: string): Promise<BookingDTO> { return this.presenter.present(await this.assigned(proId, id), "pro", true); }
+
+  /** P4c · Arrived: "Before photos" of the unit before work starts. */
+  async addBeforePhotos(proId: string, id: string, paths: string[]) {
+    if (paths.some((p) => !this.storage.ownsPath(proId, p))) throw new ForbiddenError("Invalid photo upload.");
+    const b = await this.assigned(proId, id);
+    if (!["ARRIVED", "IN_PROGRESS", "EXTRA_WORK_PENDING"].includes(b.status)) throw new BusinessRuleError("invalid_status", "Add before photos once you’ve arrived.");
+    await this.bookings.update(id, { beforePhotoPaths: [...(b.beforePhotoPaths ?? []), ...paths].slice(0, 12) });
+    return this.get(proId, id);
+  }
 
   async enRoute(proId: string, id: string) {
     const b = await this.move(proId, id, "ACCEPTED", "EN_ROUTE");
@@ -65,17 +82,18 @@ export class JobService {
     return this.presenter.present(await this.move(proId, id, "ARRIVED", "IN_PROGRESS"), "pro");
   }
 
-  async requestExtraWork(proId: string, id: string, description: string, amountCents: number) {
+  async requestExtraWork(proId: string, id: string, description: string, amountCents: number, extra: { note?: string; photoPath?: string } = {}) {
+    if (extra.photoPath && !this.storage.ownsPath(proId, extra.photoPath)) throw new ForbiddenError("Invalid photo upload.");
     const b = await this.move(proId, id, "IN_PROGRESS", "EXTRA_WORK_PENDING", description);
-    await this.bookings.addExtraWork({ bookingId: id, description, amountCents });
+    await this.bookings.addExtraWork({ bookingId: id, description, amountCents, note: extra.note ?? null, photoPath: extra.photoPath ?? null });
     await this.notifications.notify(b.customerId, "extra_work_requested", { description, amount: amountCents }, { bookingId: id });
     return this.presenter.present(b, "pro");
   }
 
-  async complete(proId: string, id: string, afterPhotoPaths: string[]) {
+  async complete(proId: string, id: string, afterPhotoPaths: string[], checklist: string[] = []) {
     if (afterPhotoPaths.some((p) => !this.storage.ownsPath(proId, p))) throw new ForbiddenError("Invalid photo upload.");
     const b = await this.move(proId, id, "IN_PROGRESS", "AWAITING_CONFIRMATION");
-    if (afterPhotoPaths.length) await this.bookings.update(id, { photoPaths: [...b.photoPaths, ...afterPhotoPaths] });
+    await this.bookings.update(id, { afterPhotoPaths: [...(b.afterPhotoPaths ?? []), ...afterPhotoPaths], checklist });
     const s = await this.catalog.findService(b.serviceId);
     await this.notifications.notify(b.customerId, "job_done_confirm", { proName: await this.proName(proId), service: s?.name }, { bookingId: id });
     return this.presenter.present(b, "pro");

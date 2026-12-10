@@ -1,7 +1,8 @@
 import { useLocalSearchParams } from "expo-router";
-import { ChatScreen } from "@/components/ChatScreen";
+import { ChatView } from "@/screens/ChatView";
 
-export default function CustomerChat() {
+/** H2 · Chat (BF-Chat) */
+export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  return <ChatScreen bookingId={id} />;
+  return <ChatView bookingId={id} side="customer" />;
 }

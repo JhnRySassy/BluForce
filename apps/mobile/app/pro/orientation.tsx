@@ -1,55 +1,51 @@
 import { useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import { useQueryClient } from "@tanstack/react-query";
-import { api, errorMessage } from "@/lib/api";
-import { PButton, PCard, PError, PLabel, PMut, PScreen, PText, PTop } from "@/components/pro";
-import { palette } from "@/theme";
+import * as WebBrowser from "expo-web-browser";
+import { pro } from "@/services";
+import { errorMessage } from "@/lib/api";
+import { env } from "@/lib/env";
+import { Btn, Card, ErrorNote, Lbl, Screen, T, Tap, Top } from "@/design/kit";
+import { Icon } from "@/design/Icon";
+import { C } from "@/design/tokens";
 
-const CHAPTERS = [
-  { t: "How BLUFORCE works", m: "2 min", b: "Chat, payments and changes all go through BLUFORCE. It protects you if anything goes wrong, and off-app deals get accounts suspended." },
-  { t: "Being on time and professional", m: "3 min", b: "Message the customer if you’re late. At the door, ask for the 4-digit start code; the job only starts once you enter it." },
-  { t: "Pricing and extra work", m: "4 min", b: "Found more to fix? Send an extra-work request with the price. Start only after the customer approves it in the app." },
-  { t: "Safety and customer homes", m: "3 min", b: "If you feel unsafe, leave and file a safety report. Never work on live electrical lines. Tell the customer right away about any damage." },
-  { t: "Getting paid and ratings", m: "3 min", b: "Test your work, clean up and take after-photos. When the customer confirms, your earnings are released. Ratings and cancellations affect your offers." },
-];
+const CHAPTERS = [["How BLUFORCE works", "2 min"], ["Being on time and professional", "3 min"], ["Pricing and extra work", "4 min"], ["Safety and customer homes", "3 min"], ["Getting paid and ratings", "3 min"]] as const;
 
-/** P1g · Orientation (design: BF-T-Orientation). Chapters open as text until a video URL is added. */
+/** P1g · Orientation (BF-T-Orientation) — five chapters, then the quiz. */
 export default function Orientation() {
   const qc = useQueryClient();
-  const [open, setOpen] = useState<number | null>(0); const [seen, setSeen] = useState<Set<number>>(new Set([0]));
-  const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  async function done() {
+  const [watched, setWatched] = useState(0); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  async function play() {
+    if (env.orientationVideoUrl) await WebBrowser.openBrowserAsync(env.orientationVideoUrl);
+    setWatched(CHAPTERS.length);
+  }
+  async function quiz() {
     setBusy(true); setErr(null);
-    try { await api.post("/pro/application/orientation"); await qc.invalidateQueries({ queryKey: ["application"] }); router.replace("/pro/quiz"); }
+    try { await pro.completeOrientation(); await qc.invalidateQueries({ queryKey: ["application"] }); router.replace("/pro/quiz"); }
     catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
   }
-  const all = seen.size === CHAPTERS.length;
   return (
-    <PScreen footer={<><PButton title="Take the quiz" disabled={!all} loading={busy} onPress={done} />{!all && <PMut size={12} style={{ textAlign: "center" }}>Open all {CHAPTERS.length} chapters to continue.</PMut>}</>}>
-      <PTop title="Orientation" sub="15 minutes" fallback="/pro/verify" />
-      <View style={{ height: 200, borderRadius: 24, backgroundColor: palette.blue, alignItems: "center", justifyContent: "center", overflow: "hidden" }}>
-        <View style={{ width: 72, height: 72, borderRadius: 36, backgroundColor: palette.volt, alignItems: "center", justifyContent: "center" }}><Ionicons name="play" size={30} color={palette.navy} style={{ marginLeft: 4 }} /></View>
-        <PText size={13} weight="bold" style={{ marginTop: 10 }}>{open != null ? CHAPTERS[open]!.t : "BLUFORCE Pro standards"}</PText>
+    <Screen pad={[20, 20, 28]} gap={18}>
+      <Top title="Orientation" titleSize={26} sub="15 minutes" fallback="/pro/verify" />
+      <View style={{ height: 200, borderRadius: 24, backgroundColor: C.pNav, borderWidth: 1, borderColor: C.p3, alignItems: "center", justifyContent: "center" }}>
+        <Tap a11y="Play video" onPress={play} style={{ width: 72, height: 72, borderRadius: 99, backgroundColor: C.volt, alignItems: "center", justifyContent: "center" }}><Icon name="play" size={30} color={C.night} fill={C.night} /></Tap>
       </View>
-      <PLabel>Chapters</PLabel>
-      <PCard style={{ paddingHorizontal: 16 }}>
-        {CHAPTERS.map((c, i) => (
-          <Pressable key={c.t} accessibilityRole="button" onPress={() => { setOpen(open === i ? null : i); setSeen(new Set([...seen, i])); }}
-            style={{ paddingVertical: 14, borderBottomWidth: i < CHAPTERS.length - 1 ? 1 : 0, borderColor: palette.navy3, gap: 8 }}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-              <View style={{ width: 28, height: 28, borderRadius: 14, backgroundColor: seen.has(i) ? palette.volt : palette.navy3, alignItems: "center", justifyContent: "center" }}>
-                {seen.has(i) ? <Ionicons name="checkmark" size={16} color={palette.navy} /> : <PText size={13} weight="xbold">{i + 1}</PText>}
-              </View>
-              <PText weight="bold" style={{ flex: 1 }}>{c.t}</PText>
-              <PMut size={12}>{c.m}</PMut>
-            </View>
-            {open === i && <PMut size={14} style={{ paddingLeft: 40 }}>{c.b}</PMut>}
-          </Pressable>
-        ))}
-      </PCard>
-      {err && <PError message={err} />}
-    </PScreen>
+      <Lbl>Chapters</Lbl>
+      <Card style={{ paddingVertical: 4, paddingHorizontal: 16 }}>
+        {CHAPTERS.map(([t, m], i) => {
+          const on = i < Math.max(2, watched);
+          return (
+            <Tap key={t} onPress={() => setWatched(Math.max(watched, i + 1))} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 60, borderBottomWidth: i < CHAPTERS.length - 1 ? 1 : 0, borderBottomColor: C.p2 }}>
+              <View style={{ width: 28, height: 28, borderRadius: 99, backgroundColor: on ? C.volt : C.p2, alignItems: "center", justifyContent: "center" }}><T s={12} w={800} c={on ? C.night : C.pm}>{i + 1}</T></View>
+              <T s={15} w={700} flex>{t}</T>
+              <T s={12} c={C.pm}>{m}</T>
+            </Tap>
+          );
+        })}
+      </Card>
+      {err && <ErrorNote message={err} />}
+      <View style={{ marginTop: "auto" }}><Btn kind="volt" title="Take the quiz" loading={busy} onPress={quiz} /></View>
+    </Screen>
   );
 }

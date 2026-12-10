@@ -1,5 +1,5 @@
 import type { ICatalogRepository, ISettingsRepository } from "./interfaces";
-import type { Category, Service, ServiceArea } from "../domain/records";
+import type { Category, Review, Service, ServiceArea } from "../domain/records";
 import type { PlatformSettings } from "@bluforce/shared";
 import { SupabaseRepository, toCamel, toSnake } from "./SupabaseRepository";
 
@@ -29,6 +29,21 @@ export class SupabaseCatalogRepository extends SupabaseRepository implements ICa
   }
   async updateArea(id: string, patch: Partial<ServiceArea>) {
     return toCamel<ServiceArea>(this.unwrap(await this.db.from("service_areas").update(toSnake(patch)).eq("id", id).select("*").single(), "updating area"));
+  }
+  async serviceStats(serviceId: string) {
+    const rows = this.unwrap(await this.db.rpc("service_stats", { p_service_id: serviceId }), "loading service stats") as any[] | null;
+    const r = rows?.[0];
+    return { ratingAvg: Number(r?.rating_avg ?? 0), ratingCount: Number(r?.rating_count ?? 0), bookings: Number(r?.bookings ?? 0) };
+  }
+  async latestServiceReview(serviceId: string) {
+    const r = this.maybe(await this.db.from("reviews")
+      .select("*, author:profiles!reviews_author_id_fkey(full_name), booking:bookings!inner(service_id, address)")
+      .eq("booking.service_id", serviceId).eq("direction", "customer_to_pro").eq("status", "published").gte("rating", 4).not("comment", "is", null)
+      .order("created_at", { ascending: false }).limit(1).maybeSingle(), "loading latest review") as any;
+    return r ? { ...toCamel<Review>(r), authorName: r.author?.full_name ?? null, city: r.booking?.address?.city ?? null } : null;
+  }
+  async addToWaitlist(email: string, lat: number | null, lng: number | null) {
+    this.unwrap(await this.db.from("coverage_waitlist").insert({ email, lat, lng }), "joining waitlist");
   }
 }
 

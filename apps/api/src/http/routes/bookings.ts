@@ -17,11 +17,14 @@ export function bookingRoutes(c: Container): Router {
     res.json(await c.storage.createUploadUrl("job-photos", `${uid(req)}/${Date.now()}.${ext}`));
   });
   r.get("/:id", async (req, res) => { res.json(await c.bookings.get(uid(req), param(req, "id"))); });
+  r.get("/:id/cancel-preview", async (req, res) => { res.json(await c.bookings.cancelPreview(uid(req), param(req, "id"))); });
   r.post("/:id/cancel", async (req, res) => { res.json(await c.bookings.cancel(uid(req), param(req, "id"), parse(CancelBookingInput, req.body).reason)); });
   r.post("/:id/reschedule", async (req, res) => { res.json(await c.bookings.requestReschedule(uid(req), param(req, "id"), parse(RescheduleInput, req.body).proposedAt)); });
   r.post("/:id/extra-work/:requestId/decision", async (req, res) => { res.json(await c.bookings.decideExtraWork(uid(req), param(req, "id"), param(req, "requestId"), parse(ExtraWorkDecisionInput, req.body).approve)); });
   r.post("/:id/confirm", async (req, res) => { res.json(await c.bookings.confirmCompletion(uid(req), param(req, "id"))); });
   r.post("/:id/review", async (req, res) => { res.status(201).json(await c.reviews.reviewPro(uid(req), param(req, "id"), parse(ReviewInput, req.body))); });
+  r.post("/:id/call", async (req, res) => { res.json(await c.bookings.call(uid(req), param(req, "id"))); });
+  r.get("/:id/photo", async (req, res) => { res.json(await c.bookings.photoUrl(uid(req), param(req, "id"), parse(z.object({ path: z.string().min(3).max(300) }), req.query).path)); });
   r.get("/:id/messages", async (req, res) => { res.json(await c.bookings.listMessages(uid(req), param(req, "id"))); });
   r.post("/:id/messages", async (req, res) => { res.status(201).json(await c.bookings.sendMessage(uid(req), param(req, "id"), parse(MessageInput, req.body).body)); });
   r.post("/:id/reports", async (req, res) => { res.status(201).json(await c.disputes.open(uid(req), param(req, "id"), parse(ReportInput, req.body))); });

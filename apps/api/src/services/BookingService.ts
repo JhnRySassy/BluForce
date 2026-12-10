@@ -12,6 +12,7 @@ import type { PaymentService } from "./PaymentService";
 import type { PricingService } from "./PricingService";
 import type { SettingsService } from "./SettingsService";
 import type { StorageService } from "../providers/storage/StorageService";
+import type { CallBridge, CallTarget } from "../providers/calls/CallBridge";
 
 /** Customer-side booking lifecycle: quote → book (G1–G4) → track (H) → confirm (H4) / cancel (I9) / reschedule. */
 export class BookingService {
@@ -34,7 +35,25 @@ export class BookingService {
     private readonly storage: StorageService,
     private readonly events: EventBus,
     private readonly clock: Clock,
+    private readonly calls?: CallBridge,
   ) {}
+
+  /** H6 / P4e: who to dial so customer and pro can talk without sharing numbers. */
+  async call(userId: string, id: string): Promise<CallTarget> {
+    const b = await this.party(userId, id);
+    const otherId = userId === b.customerId ? b.proId : b.customerId;
+    if (!otherId || !this.calls) throw new BusinessRuleError("call_unavailable", "Calling opens once a pro accepts the job.");
+    const other = await this.profiles.findById(otherId);
+    return this.calls.connect(userId, { id: otherId, phone: other?.phone ?? null });
+  }
+
+  /** Signed link for a photo shared in this booking's chat or job (only files uploaded by its customer or pro). */
+  async photoUrl(userId: string, id: string, path: string): Promise<{ url: string | null }> {
+    const b = await this.party(userId, id);
+    const owner = path.split("/")[0];
+    if (path.includes("..") || (owner !== b.customerId && owner !== b.proId)) throw new ForbiddenError("That photo isn’t part of this booking.");
+    return { url: await this.storage.createViewUrl("job-photos", path) };
+  }
 
   async quote(customerId: string, input: QuoteInput): Promise<PriceDTO> {
     return (await this.pricing.quote(customerId, input)).breakdown;
@@ -58,7 +77,7 @@ export class BookingService {
       lat: address.lat, lng: address.lng, description: input.description, photoPaths: input.photoPaths, scheduledAt: input.scheduledAt ?? null,
       unitPriceCents: quote.unitPriceCents, jobPriceCents: q.jobPriceCents, serviceFeeCents: q.serviceFeeCents, discountCents: q.discountCents,
       creditsAppliedCents: q.creditsAppliedCents, totalCents: q.totalCents, platformFeeCents: q.platformFeeCents, proEarningsCents: q.proEarningsCents,
-      promoId: quote.promo?.id ?? null, paymentMethod: input.paymentMethod,
+      promoId: quote.promo?.id ?? null, paymentMethod: input.paymentMethod, variant: input.variant ?? null,
     });
     if (quote.promo && q.discountCents > 0) await this.promos.redeem({ promoId: quote.promo.id, userId: customerId, bookingId: booking.id, discountCents: q.discountCents });
     for (const c of quote.creditsToUse) await this.promos.consumeCredit(c.credit.id, c.cents);
@@ -76,7 +95,16 @@ export class BookingService {
   }
 
   async get(customerId: string, id: string): Promise<BookingDTO> {
-    return this.presenter.present(await this.owned(customerId, id), "customer");
+    return this.presenter.present(await this.owned(customerId, id), "customer", true);
+  }
+
+  /** I9 · Cancel booking: shows the fee before the customer confirms. */
+  async cancelPreview(customerId: string, id: string): Promise<{ feeCents: number; canCancel: boolean; windowMinutes: number; lateFeeCents: number }> {
+    const b = await this.owned(customerId, id);
+    const s = await this.settings.get();
+    const startsAt = b.scheduledAt ? new Date(b.scheduledAt) : null;
+    const late = b.proId !== null && (!startsAt || startsAt <= addMinutes(this.clock.now(), s.lateCancelWindowMinutes));
+    return { feeCents: late ? Math.min(s.lateCancelFeeCents, b.totalCents) : 0, canCancel: bookingStateMachine.customerCanCancel(b.status), windowMinutes: s.lateCancelWindowMinutes, lateFeeCents: s.lateCancelFeeCents };
   }
 
   async cancel(customerId: string, id: string, reason: string): Promise<BookingDTO> {

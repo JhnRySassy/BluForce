@@ -1,17 +1,20 @@
 import { Tabs } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { fonts, palette } from "@/theme";
+import { NavIsland } from "@/design/NavIsland";
 
-type Icon = React.ComponentProps<typeof Ionicons>["name"];
-const tab = (title: string, icon: Icon) => ({ title, tabBarIcon: ({ color, focused }: { color: import("react-native").ColorValue; focused: boolean }) => <Ionicons name={focused ? icon : (`${icon}-outline` as Icon)} size={24} color={color as string} /> });
-
+/** Nav island: Home (B1) · Bookings (I1) · Search orb → Smart search (B2) · Inbox (I2) · Me (I3). */
 export default function CustomerTabs() {
   return (
-    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.navy, tabBarInactiveTintColor: palette.mut, tabBarStyle: { backgroundColor: palette.white, borderTopColor: palette.line, height: 64 }, tabBarLabelStyle: { fontFamily: fonts.bodyBold, fontSize: 11 } }}>
-      <Tabs.Screen name="index" options={tab("Home", "home")} />
-      <Tabs.Screen name="bookings" options={tab("Bookings", "calendar")} />
-      <Tabs.Screen name="inbox" options={tab("Inbox", "notifications")} />
-      <Tabs.Screen name="account" options={tab("Me", "person")} />
+    <Tabs
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => (
+        <NavIsland {...props}
+          items={[{ route: "index", label: "Home", icon: "home" }, { route: "bookings", label: "Bookings", icon: "calendar" }, { route: "inbox", label: "Inbox", icon: "inbox" }, { route: "account", label: "Me", icon: "user" }]}
+          orb={{ href: "/search", icon: "search", label: "Search for a service or pro" }} />
+      )}>
+      <Tabs.Screen name="index" />
+      <Tabs.Screen name="bookings" />
+      <Tabs.Screen name="inbox" />
+      <Tabs.Screen name="account" />
     </Tabs>
   );
 }

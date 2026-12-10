@@ -31,6 +31,8 @@ export const TEMPLATES = {
   credit_added: (v: Vars) => ({ title: "You got credits", body: `${formatPHP(Number(v.amount))} added to your account.`, screen: "promos", channels: ["push"] }),
   payment_failed: (v: Vars) => ({ title: "Payment didn’t go through", body: String(v.reason ?? "Please try another payment method."), screen: "booking", channels: ["push"] }),
   document_expiring: (v: Vars) => ({ title: "Document expiring soon", body: `Your ${v.document} expires on ${v.date}. Upload a new one to keep getting jobs.`, screen: "pro/documents", channels: ["push", "sms"] }),
+  data_export_requested: () => ({ title: "Your data is on its way", body: "We’ll email a copy of your BLUFORCE data within 48 hours.", screen: "privacy", channels: ["push", "email"] }),
+  support_reply: (v: Vars) => ({ title: "BLUFORCE Support", body: String(v.body ?? "You have a new reply.").slice(0, 120), screen: "support", channels: ["push"] }),
   admin_message: (v: Vars) => ({ title: "Message from BLUFORCE", body: String(v.body ?? ""), screen: "inbox", channels: ["push"] }),
 } satisfies Record<string, (v: Vars) => Rendered | { title: string; body: string; screen: string; channels: ChannelName[] }>;
 

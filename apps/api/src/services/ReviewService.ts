@@ -1,4 +1,4 @@
-import type { IBookingRepository, IProRepository, IReviewRepository } from "../repositories/interfaces";
+import type { IBookingRepository, IFavoriteRepository, IProRepository, IReviewRepository } from "../repositories/interfaces";
 import { assertFound, BusinessRuleError, ConflictError, ForbiddenError } from "../core/errors";
 import type { PageQuery, Review } from "../domain/records";
 import type { PaymentService } from "./PaymentService";
@@ -25,27 +25,29 @@ export class ReviewService {
     private readonly payments: PaymentService,
     private readonly moderator: ReviewModerator,
     private readonly audit: AuditService,
+    private readonly favorites?: IFavoriteRepository,
   ) {}
 
-  async reviewPro(customerId: string, bookingId: string, input: { rating: number; comment?: string; tipCents: number }): Promise<{ checkoutUrl: string | null }> {
+  async reviewPro(customerId: string, bookingId: string, input: { rating: number; comment?: string; tipCents: number; tags?: string[]; favorite?: boolean }): Promise<{ checkoutUrl: string | null }> {
     const b = assertFound(await this.bookings.findById(bookingId), "Booking");
     if (b.customerId !== customerId) throw new ForbiddenError("That booking belongs to someone else.");
     if (!b.proId || !["COMPLETED", "PAID"].includes(b.status)) throw new BusinessRuleError("cannot_review", "You can rate once the job is done.");
     if (await this.reviews.findByBooking(bookingId, "customer_to_pro")) throw new ConflictError("You already rated this job.");
     const flag = this.moderator.check(input.comment);
-    await this.reviews.create({ bookingId, authorId: customerId, subjectId: b.proId, direction: "customer_to_pro", rating: input.rating, comment: input.comment ?? null, tipCents: input.tipCents, status: flag ? "flagged" : "published", flagReason: flag });
+    await this.reviews.create({ bookingId, authorId: customerId, subjectId: b.proId, direction: "customer_to_pro", rating: input.rating, comment: input.comment ?? null, tipCents: input.tipCents, status: flag ? "flagged" : "published", flagReason: flag, tags: input.tags ?? [] });
+    if (input.favorite && this.favorites) await this.favorites.add(customerId, b.proId);
     await this.refreshRating(b.proId);
     let checkoutUrl: string | null = null;
     if (input.tipCents > 0) checkoutUrl = (await this.payments.charge(b, "tip", input.tipCents)).checkoutUrl;
     return { checkoutUrl };
   }
 
-  async rateCustomer(proId: string, bookingId: string, input: { rating: number; comment?: string }): Promise<void> {
+  async rateCustomer(proId: string, bookingId: string, input: { rating: number; comment?: string; tags?: string[] }): Promise<void> {
     const b = assertFound(await this.bookings.findById(bookingId), "Job");
     if (b.proId !== proId) throw new ForbiddenError("This job isn’t assigned to you.");
     if (!["AWAITING_CONFIRMATION", "COMPLETED", "PAID"].includes(b.status)) throw new BusinessRuleError("cannot_review", "You can rate the customer after finishing the job.");
     if (await this.reviews.findByBooking(bookingId, "pro_to_customer")) throw new ConflictError("You already rated this customer.");
-    await this.reviews.create({ bookingId, authorId: proId, subjectId: b.customerId, direction: "pro_to_customer", rating: input.rating, comment: input.comment ?? null, tipCents: 0, status: "published", flagReason: null });
+    await this.reviews.create({ bookingId, authorId: proId, subjectId: b.customerId, direction: "pro_to_customer", rating: input.rating, comment: input.comment ?? null, tipCents: 0, status: "published", flagReason: null, tags: input.tags ?? [] });
   }
 
   async reply(proId: string, reviewId: string, text: string): Promise<void> {

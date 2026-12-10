@@ -1,137 +1,102 @@
 import { useState } from "react";
-import { Alert, Image, Linking, Platform, View } from "react-native";
+import { Linking, Platform, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { BookingDTO } from "@bluforce/shared";
-import { api, errorMessage } from "@/lib/api";
-import { BOOKING_STATUS_LABEL, peso, when } from "@/lib/format";
-import { pickImage, uploadToSignedUrl, type PickedImage } from "@/lib/uploads";
+import { pro } from "@/services";
+import { errorMessage } from "@/lib/api";
+import { useProJob } from "@/hooks/usePro";
 import { useRealtimeInvalidate } from "@/hooks/useRealtime";
-import { bookingTone } from "@/components/status";
-import { Button, Card, Chip, CodeInput, ErrorBox, Header, Input, KV, Loading, Notice, Pill, Row, Screen, Section, Text } from "@/components/ui";
-import { palette, radius, space } from "@/theme";
+import { pesoWhole } from "@/lib/format";
+import { Avatar, Btn, Card, Chip, Circle, ErrorNote, In, Loading, Row, Screen, Sheet, T, Tap } from "@/design/kit";
+import { MapArt } from "@/design/MapArt";
+import { Icon } from "@/design/Icon";
+import { C } from "@/design/tokens";
 
-/** P4 · Active job: on the way → arrived → start code → extra work → complete with photos. */
+const STEPS = ["Accepted", "On the way", "Arrived", "Working"];
+const stepOf = (s: BookingDTO["status"]) => (s === "ACCEPTED" || s === "RESCHEDULE_REQUESTED" ? 0 : s === "EN_ROUTE" ? 1 : s === "ARRIVED" ? 2 : 3);
+
+/** P4 · Active job (BF-T-Job): Start driving → I've arrived → Enter start code → Finish job. */
 export default function Job() {
-  const { id } = useLocalSearchParams<{ id: string }>(); const qc = useQueryClient();
-  const key = ["job", id];
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<BookingDTO>(`/pro/jobs/${id}`) });
-  useRealtimeInvalidate("bookings", `id=eq.${id}`, [key, ["jobs"]]);
-  const [code, setCode] = useState(""); const [extra, setExtra] = useState<{ d: string; a: string } | null>(null);
-  const [photos, setPhotos] = useState<PickedImage[]>([]); const [cancelReason, setCancelReason] = useState<string | null>(null);
-  const [rating, setRating] = useState(0); const [err, setErr] = useState<string | null>(null);
-
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const qc = useQueryClient();
+  const q = useProJob(id);
+  useRealtimeInvalidate("bookings", `id=eq.${id}`, [["pro-job", id]], !!id);
+  const [codeOpen, setCodeOpen] = useState(false); const [code, setCode] = useState("");
+  const refresh = (b: BookingDTO) => { qc.setQueryData(["pro-job", id], b); void qc.invalidateQueries({ queryKey: ["pro-jobs"] }); void qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); };
   const act = useMutation({
-    mutationFn: (fn: () => Promise<unknown>) => fn(),
-    onSuccess: () => { setErr(null); void qc.invalidateQueries({ queryKey: key }); void qc.invalidateQueries({ queryKey: ["jobs"] }); void qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); },
-    onError: (e) => setErr(errorMessage(e)),
+    mutationFn: async (k: "drive" | "arrive" | "start") => (k === "drive" ? pro.enRoute(id) : k === "arrive" ? pro.arrive(id) : pro.start(id, code)),
+    onSuccess: (b, k) => { refresh(b); if (k === "arrive") router.push(`/pro/arrived/${id}`); if (k === "start") { setCodeOpen(false); setCode(""); } },
   });
-
-  if (q.isLoading) return <Loading />;
-  if (!q.data) return <Screen><Header onBack={router.back} /><ErrorBox message={errorMessage(q.error)} onRetry={() => q.refetch()} /></Screen>;
   const b = q.data;
-  const post = (path: string, body?: unknown) => act.mutate(() => api.post(`/pro/jobs/${b.id}${path}`, body));
-  const openMaps = () => {
-    const { lat, lng } = b.address;
-    const url = Platform.OS === "ios" ? `maps://?daddr=${lat},${lng}` : `google.navigation:q=${lat},${lng}`;
-    Linking.openURL(url).catch(() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`));
-  };
-  async function complete() {
-    const paths: string[] = [];
-    for (const p of photos) {
-      const signed = await api.post<{ path: string; token: string }>("/pro/jobs/photos/upload-url", { fileName: p.fileName });
-      paths.push(await uploadToSignedUrl("job-photos", signed, p));
-    }
-    await api.post(`/pro/jobs/${b.id}/complete`, { afterPhotoPaths: paths, checklist: [] });
+  if (q.isLoading || !b) return <Loading />;
+  if (b.status === "CANCELLED" || b.status === "EXPIRED") {
+    return (
+      <Screen><Row><Circle onPress={() => router.back()} /><View /></Row><T d s={28}>This job was cancelled</T><T s={15} c={C.pm}>The customer cancelled or the booking expired. You won’t be charged and your standing isn’t affected.</T><Btn kind="volt" title="Back to Home" onPress={() => router.replace("/pro/home")} /></Screen>
+    );
   }
-  const live = ["ACCEPTED", "RESCHEDULE_REQUESTED", "EN_ROUTE", "ARRIVED", "IN_PROGRESS", "EXTRA_WORK_PENDING"].includes(b.status);
-
+  const st = stepOf(b.status);
+  const waiting = b.status === "AWAITING_CONFIRMATION";
+  const finished = b.status === "COMPLETED" || b.status === "PAID" || b.status === "DISPUTED";
+  const pendingExtra = b.extraWork.find((e) => e.status === "pending");
+  const status = waiting ? "WAITING FOR CUSTOMER" : finished ? "DONE" : b.status === "EXTRA_WORK_PENDING" ? "WAITING FOR APPROVAL" : STEPS[st]!.toUpperCase();
+  const nav = () => {
+    const { lat, lng } = b.address;
+    const url = Platform.select({ ios: `maps://?daddr=${lat},${lng}`, default: `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}` })!;
+    void Linking.openURL(url).catch(() => Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`));
+  };
+  const notes = [b.description ? `"${b.description}"` : null, b.photos?.job.length ? `${b.photos.job.length} photo${b.photos.job.length === 1 ? "" : "s"}` : null, b.address.label && b.address.label !== "Home" ? b.address.label : null].filter(Boolean).join(" · ");
   return (
-    <Screen refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
-      <Header title={b.code} onBack={router.back} right={live ? <Button kind="ghost" title="Chat" onPress={() => router.push(`/pro/chat/${b.id}`)} style={{ minHeight: 40, paddingHorizontal: space(2) }} /> : undefined} />
-      <Row justify="space-between"><Text variant="title" style={{ flex: 1 }}>{b.service.name}</Text><Pill tone={bookingTone(b.status)} label={BOOKING_STATUS_LABEL[b.status]} /></Row>
-      <Card>
-        <KV k="Customer" v={b.customer.fullName ?? "—"} />
-        <KV k="When" v={when(b.scheduledAt)} />
-        <Text variant="bodyBold">{b.address.line1}, {b.address.city}</Text>
-        <Text muted>{b.description}</Text>
-        {live && <Row><Button kind="outline" title="Directions" onPress={openMaps} style={{ flex: 1 }} /><Button kind="outline" title="Message" onPress={() => router.push(`/pro/chat/${b.id}`)} style={{ flex: 1 }} /></Row>}
+    <Screen nav refreshing={q.isRefetching} onRefresh={() => q.refetch()}
+      overlay={
+        <Sheet visible={codeOpen} onClose={() => setCodeOpen(false)}>
+          <T d s={26} lh={1.1}>Enter start code</T>
+          <T s={14} lh={1.5} c={C.pm}>Ask the customer for the 4-digit code in their app. The job timer starts once it matches.</T>
+          <In value={code} onChangeText={(v) => setCode(v.replace(/\D/g, "").slice(0, 4))} keyboardType="number-pad" placeholder="0000" autoFocus maxLength={4} style={{ fontSize: 28, letterSpacing: 12, textAlign: "center" }} />
+          {act.error && act.variables === "start" && <ErrorNote message={errorMessage(act.error)} />}
+          <Btn kind="volt" title="Start job" disabled={code.length !== 4} loading={act.isPending} onPress={() => act.mutate("start")} />
+        </Sheet>
+      }>
+      <Row>
+        <Circle onPress={() => router.back()} />
+        <T s={11} w={800} ls={0.12} c={C.volt}>● {status}</T>
+        <Circle icon="flag" a11y="Report a problem" onPress={() => router.push(`/pro/report/${id}`)} />
+      </Row>
+      <View style={{ flexDirection: "row", gap: 6 }}>
+        {STEPS.map((n, i) => { const on = i <= st || waiting || finished; return (
+          <View key={n} style={{ flex: 1, gap: 6 }}><View style={{ height: 6, borderRadius: 999, backgroundColor: on ? C.volt : C.p2 }} /><T s={10} w={700} c={on ? C.white : C.plbl}>{n}</T></View>
+        ); })}
+      </View>
+      <View style={{ height: 200, borderRadius: 24, overflow: "hidden", backgroundColor: C.pNav }}>
+        <MapArt variant="job" height={200} width={350} />
+        <Tap onPress={nav} a11y="Navigate" style={{ position: "absolute", right: 12, bottom: 12, flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 10, paddingHorizontal: 14, borderRadius: 999, backgroundColor: C.white }}>
+          <Icon name="nav" size={16} color={C.night} /><T s={13} w={800} c={C.night}>Navigate{b.tracking ? ` · ${b.tracking.etaMinutes} min` : ""}</T>
+        </Tap>
+      </View>
+      <Card style={{ padding: 16, gap: 12 }}>
+        <View style={{ flexDirection: "row", gap: 12, alignItems: "center" }}>
+          <Avatar name={b.customer.fullName} uri={b.customer.avatarUrl} size={48} radius={16} bg={C.blue} fg={C.white} fs={16} />
+          <View style={{ flex: 1 }}><T w={700}>{b.customer.fullName}</T><T s={12} c={C.pm}>{b.address.line1}{b.address.city ? `, ${b.address.city}` : ""}</T></View>
+          <Circle icon="chat" a11y="Chat" onPress={() => router.push(`/pro/chat/${id}`)} />
+          <Circle icon="phone" a11y="Call" onPress={() => router.push(`/pro/call/${id}`)} />
+        </View>
+        {notes ? <View style={{ padding: 12, borderRadius: 14, backgroundColor: C.pNav }}><T s={13} lh={1.5} c={C.pm}>{notes}</T></View> : null}
       </Card>
-
-      {b.reschedule?.status === "pending" && b.status === "RESCHEDULE_REQUESTED" && (
-        <Card style={{ borderColor: palette.volt, borderWidth: 2 }}>
-          <Text variant="label">Customer asked for a new time</Text><Text variant="h2">{when(b.reschedule.proposedAt)}</Text>
-          <Row><Button kind="outline" title="Can’t make it" style={{ flex: 1 }} onPress={() => post("/reschedule/decision", { accept: false })} /><Button kind="accent" title="Accept" style={{ flex: 1 }} onPress={() => post("/reschedule/decision", { accept: true })} /></Row>
-        </Card>
+      {pendingExtra && <Card style={{ padding: 16, gap: 6, borderColor: C.caution }}><T s={11} w={800} ls={0.1} c={C.caution}>WAITING FOR APPROVAL</T><T w={700}>{pendingExtra.description} · {pesoWhole(pendingExtra.amountCents)}</T><T s={13} c={C.pm}>Don’t start the extra work until the customer approves it.</T></Card>}
+      {act.error && act.variables !== "start" && <ErrorNote message={errorMessage(act.error)} />}
+      {finished ? <Btn kind="volt" title={b.rated ? "View earnings" : "Rate the customer"} onPress={() => router.push(b.rated ? `/pro/earning/${id}` : `/pro/rate-customer/${id}`)} />
+        : waiting ? <Btn kind="volt" title="Waiting for customer confirmation" disabled />
+        : st === 0 ? <Btn kind="volt" title="Start driving" loading={act.isPending} onPress={() => act.mutate("drive")} />
+        : st === 1 ? <Btn kind="volt" title="I've arrived" loading={act.isPending} onPress={() => act.mutate("arrive")} />
+        : st === 2 ? <Btn kind="volt" title="Enter start code" onPress={() => setCodeOpen(true)} />
+        : <Btn kind="volt" title="Finish job" disabled={!!pendingExtra} onPress={() => router.push(`/pro/complete/${id}`)} />}
+      {!finished && !waiting && (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Chip label="Arrived" style={{ flex: 1, justifyContent: "center" }} onPress={() => (st >= 2 ? router.push(`/pro/arrived/${id}`) : act.mutate(st === 0 ? "drive" : "arrive"))} />
+          <Chip label="Extra work" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/extra/${id}`)} />
+          <Chip label="Cancel" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/cancel-job/${id}`)} />
+        </View>
       )}
-
-      {b.status === "ACCEPTED" && <Button kind="accent" title="I’m on my way" loading={act.isPending} onPress={() => post("/en-route")} />}
-      {b.status === "EN_ROUTE" && <Button kind="accent" title="I’ve arrived" loading={act.isPending} onPress={() => post("/arrive")} />}
-      {b.status === "ARRIVED" && (
-        <Card>
-          <Text variant="h2">Enter the start code</Text>
-          <Text muted>Ask the customer for the 4-digit code in their app.</Text>
-          <CodeInput value={code} onChange={setCode} length={4} />
-          <Button kind="accent" title="Start job" disabled={code.length !== 4} loading={act.isPending} onPress={() => post("/start", { startCode: code })} />
-        </Card>
-      )}
-
-      {b.status === "IN_PROGRESS" && (
-        <>
-          {extra ? (
-            <Card>
-              <Text variant="h2">Request extra work</Text>
-              <Input label="What needs to be done" value={extra.d} onChangeText={(d) => setExtra({ ...extra, d })} />
-              <Input label="Price (₱)" keyboardType="decimal-pad" value={extra.a} onChangeText={(a) => setExtra({ ...extra, a })} hint="The customer must approve before you start." />
-              <Row><Button kind="outline" title="Cancel" style={{ flex: 1 }} onPress={() => setExtra(null)} />
-                <Button kind="accent" title="Send request" style={{ flex: 1 }} disabled={extra.d.trim().length < 3 || !(Number(extra.a) >= 1)} onPress={() => { post("/extra-work", { description: extra.d.trim(), amountCents: Math.round(Number(extra.a) * 100) }); setExtra(null); }} /></Row>
-            </Card>
-          ) : <Button kind="outline" title="Request extra work" onPress={() => setExtra({ d: "", a: "" })} />}
-          <Card>
-            <Text variant="h2">Finish the job</Text>
-            <Text muted>Add clear after-photos of the completed work.</Text>
-            <Row gap={2} style={{ flexWrap: "wrap" }}>{photos.map((p) => <Image key={p.uri} source={{ uri: p.uri }} style={{ width: 72, height: 72, borderRadius: radius.sm }} />)}</Row>
-            <Button kind="outline" title="Take after-photo" disabled={photos.length >= 6} onPress={async () => { try { const p = await pickImage("camera"); if (p) setPhotos([...photos, p]); } catch (e) { setErr(errorMessage(e)); } }} />
-            <Button kind="accent" title="Mark job complete" disabled={!photos.length} loading={act.isPending} onPress={() => act.mutate(complete)} />
-          </Card>
-        </>
-      )}
-      {b.status === "EXTRA_WORK_PENDING" && <Notice tone="warn">Waiting for the customer to approve the extra work.</Notice>}
-      {b.status === "AWAITING_CONFIRMATION" && <Notice>Waiting for the customer to confirm. Payments auto-confirm after 24 hours if there’s no issue.{b.paymentMethod === "cash" ? ` Collect ${peso(b.price.totalCents)} in cash.` : ""}</Notice>}
-
-      {(b.status === "COMPLETED" || b.status === "PAID") && (
-        <Card>
-          <Text variant="h2">Rate the customer</Text>
-          <Row gap={2}>{[1, 2, 3, 4, 5].map((n) => <Chip key={n} label={`${n}★`} selected={rating === n} onPress={() => setRating(n)} />)}</Row>
-          <Button kind="accent" title="Submit rating" disabled={!rating} loading={act.isPending} onPress={() => post("/rate-customer", { rating })} />
-        </Card>
-      )}
-
-      <Section title="Your earnings">
-        <Card>
-          <KV k="Job price" v={peso(b.price.jobPriceCents)} />
-          {b.extraWork.filter((x) => x.status === "approved").map((x) => <KV key={x.id} k={x.description} v={peso(x.amountCents)} />)}
-          <KV strong k="You earn" v={<Text variant="h2" color={palette.volt}>{peso(b.price.proEarningsCents)}</Text>} />
-          <Text variant="small" muted>Payment: {b.paymentMethod.toUpperCase()}</Text>
-        </Card>
-      </Section>
-
-      {err && <ErrorBox message={err} />}
-
-      {["ACCEPTED", "EN_ROUTE", "RESCHEDULE_REQUESTED"].includes(b.status) && (cancelReason === null
-        ? <Button kind="danger" title="I can’t do this job" onPress={() => setCancelReason("")} />
-        : (
-          <Card>
-            <Text variant="bodyBold">Why can’t you make it?</Text>
-            <Input value={cancelReason} onChangeText={setCancelReason} placeholder="Emergency, vehicle problem…" />
-            <Notice tone="warn">The job goes back to matching. Frequent cancellations lower your score.</Notice>
-            <Row><Button kind="outline" title="Keep job" style={{ flex: 1 }} onPress={() => setCancelReason(null)} />
-              <Button kind="danger" title="Release job" style={{ flex: 1 }} disabled={cancelReason.trim().length < 3}
-                onPress={() => Alert.alert("Release this job?", undefined, [{ text: "No", style: "cancel" }, { text: "Release", style: "destructive", onPress: () => act.mutate(async () => { await api.post(`/pro/jobs/${b.id}/cancel`, { reason: cancelReason.trim() }); router.back(); }) }])} /></Row>
-          </Card>
-        ))}
-      {live && <Button kind="ghost" title="Report a safety issue" onPress={() => act.mutate(() => api.post(`/bookings/${b.id}/reports`, { type: "safety", reason: "Pro safety concern", details: "Reported from the job screen. Please contact me." }).then(() => Alert.alert("Report sent", "Our team will contact you right away. If you’re in danger, call 911.")))} />}
-      <View style={{ height: space(4) }} />
     </Screen>
   );
 }

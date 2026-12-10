@@ -32,6 +32,10 @@ export class SupabaseBookingRepository extends SupabaseRepository implements IBo
   async update(id: string, patch: Partial<Booking>) {
     return toCamel<Booking>(this.unwrap(await this.db.from("bookings").update(toSnake(patch)).eq("id", id).select("*").single(), "updating booking"));
   }
+  async countForCustomer(customerId: string) {
+    const res = await this.db.from("bookings").select("id", { count: "exact", head: true }).eq("customer_id", customerId);
+    this.unwrap(res, "counting bookings"); return res.count ?? 0;
+  }
   async listEvents(bookingId: string) {
     return this.many<BookingEvent>(this.unwrap(await this.db.from("booking_events").select("*").eq("booking_id", bookingId).order("created_at"), "listing booking events"));
   }
@@ -86,6 +90,9 @@ export class SupabaseOfferRepository extends SupabaseRepository implements IOffe
     const rows = this.unwrap(await this.db.from("booking_offers").update({ status: to, responded_at: new Date().toISOString() }).eq("id", id).eq("status", from).select("id"), "updating offer") ?? [];
     return (rows as unknown[]).length > 0;
   }
+  async setDeclineReason(id: string, reason: string) {
+    this.unwrap(await this.db.from("booking_offers").update({ decline_reason: reason }).eq("id", id), "saving decline reason");
+  }
   async cancelPendingForBooking(bookingId: string) {
     this.unwrap(await this.db.from("booking_offers").update({ status: "cancelled" }).eq("booking_id", bookingId).eq("status", "pending"), "cancelling offers");
   }
@@ -94,6 +101,12 @@ export class SupabaseOfferRepository extends SupabaseRepository implements IOffe
 export class SupabaseMessageRepository extends SupabaseRepository implements IMessageRepository {
   async list(bookingId: string, limit: number) {
     return this.many<Message>(this.unwrap(await this.db.from("messages").select("*").eq("booking_id", bookingId).order("created_at").limit(limit), "listing messages"));
+  }
+  async latestByBookings(bookingIds: string[]) {
+    if (!bookingIds.length) return [];
+    const rows = this.many<Message>(this.unwrap(await this.db.from("messages").select("*").in("booking_id", bookingIds).order("created_at", { ascending: false }).limit(500), "listing conversations"));
+    const seen = new Set<string>();
+    return rows.filter((m) => (seen.has(m.bookingId) ? false : (seen.add(m.bookingId), true)));
   }
   async create(m: Omit<Message, "id" | "createdAt">) {
     return toCamel<Message>(this.unwrap(await this.db.from("messages").insert(toSnake(m)).select("*").single(), "sending message"));

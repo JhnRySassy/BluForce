@@ -30,7 +30,7 @@ export class Memory {
       findByIds: async (ids) => ids.map((i) => this.profiles.get(i)).filter(Boolean) as R.Profile[],
       update: async (id, patch) => { const p = { ...this.profiles.get(id)!, ...patch }; this.profiles.set(id, p); return p; },
       findAdminMember: async () => null, list: notUsed, listAdminMembers: notUsed, upsertAdminMember: notUsed, removeAdminMember: notUsed,
-      revokeSessions: async () => {}, listDueDeletions: async () => [],
+      revokeSessions: async () => {}, listDueDeletions: async () => [], findByReferralCode: async () => null, revokeSession: async () => {},
     };
   }
   addressRepo(): I.IAddressRepository {
@@ -40,6 +40,7 @@ export class Memory {
     return {
       findService: async (id) => this.services.get(id) ?? null, listServices: async () => [...this.services.values()], listCategories: async () => [],
       listAreas: async () => this.areas, createService: notUsed, updateService: notUsed, updateArea: notUsed,
+      serviceStats: async () => ({ ratingAvg: 0, ratingCount: 0, bookings: 0 }), latestServiceReview: async () => null, addToWaitlist: async () => {},
     };
   }
   settingsRepo(): I.ISettingsRepository { return { getAll: async () => ({}), set: async () => {} }; }
@@ -54,6 +55,7 @@ export class Memory {
       createProfile: notUsed, list: notUsed, listDocuments: async () => [], addDocument: notUsed, reviewDocuments: notUsed, setRates: notUsed,
       listAreaIds: async () => [], setAreas: notUsed, listAvailability: async () => [], setAvailability: notUsed, findPayoutAccount: async () => null,
       upsertPayoutAccount: notUsed, listProsForService: notUsed, listExpiringDocuments: async () => [],
+      onTimeRate: async () => null, listTop: async () => [], countOnlineNear: async () => 0,
     };
   }
   bookingRepo(): I.IBookingRepository {
@@ -76,6 +78,7 @@ export class Memory {
       decideExtraWork: async (id, status) => { const e = this.extra.find((x) => x.id === id)!; e.status = status; return e; },
       addReschedule: notUsed, findPendingReschedule: async () => null, decideReschedule: notUsed,
       listAwaitingConfirmationBefore: async () => [], countByStatusSince: notUsed, sumGmvSince: notUsed,
+      countForCustomer: async (c) => [...this.bookings.values()].filter((b) => b.customerId === c).length,
     };
   }
   offerRepo(): I.IOfferRepository {
@@ -86,10 +89,11 @@ export class Memory {
       listPendingForPro: async (p) => [...this.offers.values()].filter((o) => o.proId === p && o.status === "pending"),
       listExpired: async (n) => [...this.offers.values()].filter((o) => o.status === "pending" && new Date(o.expiresAt) <= n),
       setStatus: async (id, from, to) => { const o = this.offers.get(id); if (!o || o.status !== from) return false; o.status = to; return true; },
+      setDeclineReason: async () => {},
       cancelPendingForBooking: async (b) => { for (const o of this.offers.values()) if (o.bookingId === b && o.status === "pending") o.status = "cancelled"; },
     };
   }
-  messageRepo(): I.IMessageRepository { return { list: async () => [], create: notUsed }; }
+  messageRepo(): I.IMessageRepository { return { list: async () => [], create: notUsed, latestByBookings: async () => [] }; }
   paymentRepo(): I.IPaymentRepository {
     return {
       create: async (p) => { const row: R.Payment = { ...p, id: randomUUID(), refundedCents: 0, failureReason: null, providerPaymentId: null, createdAt: now() }; this.payments.set(row.id, row); return row; },
@@ -99,7 +103,7 @@ export class Memory {
       update: async (id, patch) => { const p = { ...this.payments.get(id)!, ...patch }; this.payments.set(id, p); return p; },
       createRefund: async (r) => { const row: R.Refund = { ...r, id: randomUUID(), createdAt: now() }; this.refunds.push(row); return row; },
       updateRefund: async (id, patch) => { Object.assign(this.refunds.find((r) => r.id === id)!, patch); },
-      list: notUsed, listRefunds: notUsed,
+      list: notUsed, listRefunds: notUsed, listForCustomer: async () => [],
     };
   }
   ledgerRepo(): I.ILedgerRepository {
@@ -107,7 +111,7 @@ export class Memory {
       add: async (e) => { const row: R.LedgerEntry = { ...e, id: this.ledger.length + 1, createdAt: now() }; this.ledger.push(row); return row; },
       balance: async (p) => ({ availableCents: this.ledger.filter((e) => e.proId === p).reduce((s, e) => s + e.amountCents, 0), pendingCents: 0 }),
       hasEntryForBooking: async (b, k) => this.ledger.some((e) => e.bookingId === b && e.kind === k),
-      list: notUsed, sumSince: async () => 0, createPayout: notUsed, findPayout: notUsed, updatePayout: notUsed, listPayouts: notUsed,
+      list: notUsed, sumSince: async () => 0, createPayout: notUsed, findPayout: notUsed, updatePayout: notUsed, listPayouts: notUsed, listSince: async () => [], listForBooking: async () => [],
     };
   }
   promoRepo(): I.IPromoRepository {
@@ -115,6 +119,7 @@ export class Memory {
       findByCode: async () => null, findById: async () => null, list: notUsed, create: notUsed, setActive: notUsed, countRedemptions: async () => 0,
       redeem: async () => {}, releaseRedemption: async () => {}, listActiveCredits: async (u) => this.credits.filter((c) => c.userId === u && c.consumedCents < c.amountCents),
       addCredit: async (c) => { const row: R.Credit = { id: randomUUID(), userId: c.userId, amountCents: c.amountCents, consumedCents: 0, reason: c.reason, expiresAt: c.expiresAt, createdAt: now() }; this.credits.push(row); return row; },
+      listAvailable: async () => [],
       consumeCredit: async (id, cents) => { const c = this.credits.find((x) => x.id === id)!; c.consumedCents += cents; },
     };
   }

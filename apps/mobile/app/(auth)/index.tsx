@@ -1,27 +1,27 @@
-import { router } from "expo-router";
 import { View } from "react-native";
-import { Button, Screen, Text } from "@/components/ui";
-import { LogoMark, Wordmark } from "@/components/Logo";
+import { router } from "expo-router";
 import { ThemeScope } from "@/providers/ThemeProvider";
-import { fonts, palette, space } from "@/theme";
+import { LogoMark } from "@/components/Logo";
+import { Btn, Screen, T } from "@/design/kit";
+import { C } from "@/design/tokens";
 
-/** A1 · Splash (design: BF-Splash) */
+/** A1 · Splash (BF-Splash) */
 export default function Splash() {
   return (
     <ThemeScope mode="pro">
-      <Screen scroll={false} bg={palette.navy} style={{ paddingHorizontal: space(7), paddingVertical: space(10), justifyContent: "flex-end" }}>
-        <View style={{ gap: space(5.5) }}>
+      <Screen bg={C.night} pad={[40, 28, 40]} scroll={false}>
+        <View style={{ marginTop: "auto", gap: 22 }}>
           <LogoMark size={76} />
-          <Wordmark size={56} />
-          <Text style={{ fontFamily: fonts.display, fontSize: 24, lineHeight: 28, color: "#C5CBDA", letterSpacing: -0.7 }}>Skilled hands,{"\n"}on demand.</Text>
+          <T d s={56} lh={0.95} c={C.white}>BLU<T d s={56} lh={0.95} c="#5C74FF">FORCE</T></T>
+          <T d w={700} s={24} c={C.sub}>{"Skilled hands,\non demand."}</T>
         </View>
-        <View style={{ gap: space(3), marginTop: space(10) }}>
-          <Button kind="accent" title="Get started" onPress={() => router.push("/onboarding-intro")} />
-          <Button kind="outline" title="I already have an account" onPress={() => router.push("/sign-in")} style={{ borderColor: "#2A3557" }} />
-          <Text variant="small" style={{ textAlign: "center", color: palette.mutDark, fontSize: 12 }}>
+        <View style={{ gap: 12, marginTop: 40 }}>
+          <Btn kind="volt" title="Get started" iconRight="next" onPress={() => router.push("/onboarding-intro")} />
+          <Btn kind="pline" title="I already have an account" onPress={() => router.push("/sign-in")} />
+          <T s={12} c={C.plbl} center>
             Are you a technician?{" "}
-            <Text variant="small" onPress={() => router.push({ pathname: "/sign-in", params: { pro: "1" } })} style={{ color: palette.volt, fontFamily: fonts.bodyXBold, fontSize: 12 }}>Join as a pro</Text>
-          </Text>
+            <T s={12} w={800} c={C.volt} onPress={() => router.push({ pathname: "/sign-in", params: { pro: "1" } })}>Join as a pro</T>
+          </T>
         </View>
       </Screen>
     </ThemeScope>

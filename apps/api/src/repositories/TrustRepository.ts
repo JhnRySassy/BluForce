@@ -40,10 +40,10 @@ export class SupabaseReviewRepository extends SupabaseRepository implements IRev
     return toCamel<Review>(this.maybe(await this.db.from("reviews").select("*").eq("id", id).maybeSingle(), "loading review")) ?? null;
   }
   async listForSubject(subjectId: string, q: PageQuery & { publishedOnly?: boolean }) {
-    let query = this.db.from("reviews").select("*, author:profiles!reviews_author_id_fkey(full_name)", { count: "exact" }).eq("subject_id", subjectId).order("created_at", { ascending: false }).range(...this.range(q));
+    let query = this.db.from("reviews").select("*, author:profiles!reviews_author_id_fkey(full_name), booking:bookings(service:services(name))", { count: "exact" }).eq("subject_id", subjectId).order("created_at", { ascending: false }).range(...this.range(q));
     if (q.publishedOnly) query = query.eq("status", "published").eq("direction", "customer_to_pro");
     const res = await query;
-    return { items: (this.unwrap(res, "listing reviews") ?? []).map((r: any) => ({ ...toCamel<Review>(r), authorName: r.author?.full_name ?? null })), total: res.count ?? 0 };
+    return { items: (this.unwrap(res, "listing reviews") ?? []).map((r: any) => ({ ...toCamel<Review>(r), authorName: r.author?.full_name ?? null, serviceName: r.booking?.service?.name ?? null })), total: res.count ?? 0 };
   }
   async list(q: PageQuery & { status?: string; direction?: string }) {
     let query = this.db.from("reviews").select("*, author:profiles!reviews_author_id_fkey(full_name), subject:profiles!reviews_subject_id_fkey(full_name), booking:bookings!inner(code)", { count: "exact" }).order("created_at", { ascending: false }).range(...this.range(q));
@@ -57,6 +57,12 @@ export class SupabaseReviewRepository extends SupabaseRepository implements IRev
     const rows = this.unwrap(await this.db.from("reviews").select("rating").eq("subject_id", subjectId).eq("direction", "customer_to_pro").neq("status", "hidden"), "aggregating reviews") ?? [];
     const list = rows as { rating: number }[];
     return { avg: list.length ? Math.round((list.reduce((s, r) => s + r.rating, 0) / list.length) * 100) / 100 : 0, count: list.length };
+  }
+  async distribution(subjectId: string) {
+    const rows = this.unwrap(await this.db.from("reviews").select("rating").eq("subject_id", subjectId).eq("direction", "customer_to_pro").eq("status", "published"), "counting stars") ?? [];
+    const out = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 } as Record<1 | 2 | 3 | 4 | 5, number>;
+    for (const r of rows as { rating: 1 | 2 | 3 | 4 | 5 }[]) out[r.rating] += 1;
+    return out;
   }
 }
 

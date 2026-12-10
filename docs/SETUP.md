@@ -190,10 +190,13 @@ SUPABASE_JWT_SECRET=
 DATA_ENCRYPTION_KEY=the-key-you-generated
 PAYMENTS_PROVIDER=mock
 ADMIN_REQUIRE_MFA=true
+CALL_MODE=hotline
+SUPPORT_PHONE=+63280000000
 ```
 
 - Leave PayMongo, Expo, Semaphore and Resend empty for now. The API logs messages to the terminal instead of sending them.
 - `PAYMENTS_PROVIDER=mock` marks online payments as paid instantly, so you can test the whole flow without PayMongo.
+- `CALL_MODE=hotline` routes "Call your pro / Call the customer" through the BLUFORCE hotline (`SUPPORT_PHONE`) so numbers stay private. Use `direct` only for testing.
 
 > 🔑 **Save the `DATA_ENCRYPTION_KEY` somewhere safe.** If you lose it, saved pro payout accounts can't be read.
 
@@ -211,7 +214,12 @@ Find your computer's IP address: run `ipconfig` in the terminal and look for **I
 EXPO_PUBLIC_SUPABASE_URL=https://abcdefghijkl.supabase.co
 EXPO_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_xxxxxxxx
 EXPO_PUBLIC_API_URL=http://192.168.1.20:4000
+EXPO_PUBLIC_PAYMONGO_PUBLIC_KEY=
+EXPO_PUBLIC_ORIENTATION_VIDEO_URL=
 ```
+
+- `EXPO_PUBLIC_PAYMONGO_PUBLIC_KEY` (the `pk_…` key) lets customers add cards in Wallet → Add payment method. Leave it empty and the Card tab shows a notice; GCash still works.
+- `EXPO_PUBLIC_ORIENTATION_VIDEO_URL` is the Pro orientation video (P1g). Optional.
 
 > Use the **IP**, not `localhost`. On the phone, `localhost` means the phone itself.
 

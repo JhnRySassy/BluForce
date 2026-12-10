@@ -42,6 +42,8 @@ export function can(permission: Permission) {
   };
 }
 
+export const sessionOf = (req: Request): string | null => req.auth?.sessionId ?? null;
+
 export const uid = (req: Request): string => {
   if (!req.auth) throw new UnauthorizedError("Sign in to continue.");
   return req.auth.userId;

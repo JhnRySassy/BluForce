@@ -14,12 +14,14 @@ import { SupabaseProRepository } from "./repositories/ProRepository";
 import { SupabaseBookingRepository, SupabaseMessageRepository, SupabaseOfferRepository } from "./repositories/BookingRepository";
 import { SupabaseLedgerRepository, SupabasePaymentRepository, SupabasePromoRepository } from "./repositories/MoneyRepository";
 import { SupabaseAuditRepository, SupabaseDisputeRepository, SupabaseNotificationRepository, SupabaseReviewRepository } from "./repositories/TrustRepository";
+import { SupabaseDeviceRepository, SupabaseEmergencyContactRepository, SupabaseFavoriteRepository, SupabasePaymentMethodRepository, SupabaseReferralRepository, SupabaseSupportRepository } from "./repositories/AccountRepository";
 import { PaymentProviderRegistry } from "./providers/payments/PaymentProvider";
 import { PayMongoProvider } from "./providers/payments/PayMongoProvider";
 import { CashPaymentProvider, MockPaymentProvider } from "./providers/payments/LocalProviders";
 import { ManualPayoutProvider } from "./providers/payouts/PayoutProvider";
 import { ExpoPushChannel, LogChannel, type NotificationChannel, ResendEmailChannel, SemaphoreSmsChannel } from "./providers/notifications/channels";
 import { StorageService } from "./providers/storage/StorageService";
+import { DirectCallBridge, HotlineCallBridge } from "./providers/calls/CallBridge";
 import { AuditService } from "./services/AuditService";
 import { SettingsService } from "./services/SettingsService";
 import { NotificationService } from "./services/NotificationService";
@@ -43,6 +45,14 @@ import { AdminBookingService } from "./services/admin/AdminBookingService";
 import { AdminVerificationService } from "./services/admin/AdminVerificationService";
 import { AdminPeopleService } from "./services/admin/AdminPeopleService";
 import { AdminCatalogService, AdminFinanceService, AdminGrowthService, AdminTeamService } from "./services/admin/AdminBackOfficeServices";
+import { PreferenceService } from "./services/account/PreferenceService";
+import { WalletService } from "./services/account/WalletService";
+import { ReferralService } from "./services/account/ReferralService";
+import { SafetyService } from "./services/account/SafetyService";
+import { DeviceService } from "./services/account/DeviceService";
+import { InboxService } from "./services/account/InboxService";
+import { FavoriteService } from "./services/account/FavoriteService";
+import { AccountSummaryService } from "./services/account/AccountSummaryService";
 import { JobScheduler } from "./jobs/JobScheduler";
 import { AccountDeletionJob, DocumentExpiryJob } from "./jobs/maintenance";
 
@@ -75,6 +85,8 @@ export class Container {
   readonly proAccount: ProAccountService;
   readonly earnings: EarningsService;
   readonly admin;
+  /** Customer & pro account screens (I3–I14, H7, P7m, P7i). */
+  readonly account;
   readonly scheduler: JobScheduler;
 
   constructor(readonly env: Env, readonly log: Logger) {
@@ -94,6 +106,9 @@ export class Container {
       promos: new SupabasePromoRepository(this.db), disputes: new SupabaseDisputeRepository(this.db),
       reviews: new SupabaseReviewRepository(this.db), notifications: new SupabaseNotificationRepository(this.db),
       audit: new SupabaseAuditRepository(this.db),
+      favorites: new SupabaseFavoriteRepository(this.db), contacts: new SupabaseEmergencyContactRepository(this.db),
+      devices: new SupabaseDeviceRepository(this.db), paymentMethods: new SupabasePaymentMethodRepository(this.db),
+      referrals: new SupabaseReferralRepository(this.db), support: new SupabaseSupportRepository(this.db),
     };
     this.repos = repos;
 
@@ -110,20 +125,31 @@ export class Container {
     this.settings = new SettingsService(repos.settings, this.audit);
     this.notifications = new NotificationService(repos.notifications, repos.profiles, channels, log);
     this.profiles = new ProfileService(repos.profiles, repos.pros, repos.addresses, repos.notifications, this.clock);
-    this.catalog = new CatalogService(repos.catalog, repos.pros, repos.reviews, repos.profiles);
+    this.catalog = new CatalogService(repos.catalog, repos.pros, repos.reviews, repos.profiles, this.storage);
     const pricing = new PricingService(repos.catalog, repos.pros, repos.promos, repos.bookings, this.settings, new PricingCalculator(), this.clock);
     this.payments = new PaymentService(repos.payments, repos.bookings, repos.profiles, new PaymentProviderRegistry(paymentProviders), this.events, this.notifications, { success: env.PAYMENT_SUCCESS_URL, cancel: env.PAYMENT_CANCEL_URL }, log);
     this.matching = new MatchingService(repos.bookings, repos.offers, repos.pros, repos.catalog, repos.profiles, this.settings, this.notifications, this.events, this.clock, log);
-    const presenter = new BookingPresenter(repos.bookings, repos.catalog, repos.profiles, repos.pros, repos.payments);
-    this.bookings = new BookingService(repos.bookings, repos.offers, repos.addresses, repos.pros, repos.profiles, repos.promos, repos.messages, this.catalog, pricing, this.payments, this.settings, this.notifications, presenter, this.storage, this.events, this.clock);
+    const presenter = new BookingPresenter(repos.bookings, repos.catalog, repos.profiles, repos.pros, repos.payments, repos.reviews, this.storage);
+    this.bookings = new BookingService(repos.bookings, repos.offers, repos.addresses, repos.pros, repos.profiles, repos.promos, repos.messages, this.catalog, pricing, this.payments, this.settings, this.notifications, presenter, this.storage, this.events, this.clock,
+      env.CALL_MODE === "direct" ? new DirectCallBridge(env.SUPPORT_PHONE) : new HotlineCallBridge(env.SUPPORT_PHONE));
     this.settlement = new SettlementService(repos.bookings, repos.ledger, repos.pros, this.payments, this.clock, log);
     this.jobs = new JobService(repos.bookings, repos.offers, repos.catalog, repos.profiles, this.matching, presenter, this.notifications, this.storage);
-    this.reviews = new ReviewService(repos.reviews, repos.bookings, repos.pros, this.payments, new ReviewModerator(), this.audit);
+    this.reviews = new ReviewService(repos.reviews, repos.bookings, repos.pros, this.payments, new ReviewModerator(), this.audit, repos.favorites);
     this.discipline = new ProDisciplineService(repos.pros, this.notifications, this.audit, this.clock);
     this.disputes = new DisputeService(repos.disputes, repos.bookings, repos.profiles, repos.pros, this.bookings, this.payments, this.settlement, this.settings, this.discipline, this.notifications, this.audit, this.clock);
     this.onboarding = new ProOnboardingService(repos.pros, repos.profiles, this.storage, this.notifications, this.clock);
-    this.proAccount = new ProAccountService(repos.pros, repos.catalog, repos.bookings, repos.ledger, repos.reviews, cipher, this.clock);
-    this.earnings = new EarningsService(repos.ledger, repos.pros, repos.disputes, this.settings, this.notifications, new ManualPayoutProvider(), cipher, this.audit, this.clock);
+    this.proAccount = new ProAccountService(repos.pros, repos.catalog, repos.bookings, repos.ledger, repos.reviews, cipher, this.clock, repos.profiles, repos.offers);
+    this.earnings = new EarningsService(repos.ledger, repos.pros, repos.disputes, this.settings, this.notifications, new ManualPayoutProvider(), cipher, this.audit, this.clock, repos.bookings, repos.catalog, repos.profiles);
+    this.account = {
+      preferences: new PreferenceService(repos.profiles, this.notifications),
+      wallet: new WalletService(repos.paymentMethods, repos.payments, repos.promos, this.clock),
+      referrals: new ReferralService(repos.referrals, repos.profiles, repos.promos, repos.bookings, this.notifications),
+      safety: new SafetyService(repos.contacts),
+      devices: new DeviceService(repos.devices, repos.profiles),
+      inbox: new InboxService(repos.bookings, repos.messages, repos.profiles, repos.support),
+      favorites: new FavoriteService(repos.favorites, repos.pros, repos.profiles),
+      summary: new AccountSummaryService(repos.bookings, repos.promos, repos.favorites, repos.addresses, repos.paymentMethods, this.clock),
+    };
     this.admin = {
       overview: new AdminOverviewService(repos.bookings, repos.pros, repos.disputes, repos.ledger, this.clock),
       bookings: new AdminBookingService(repos.bookings, repos.messages, repos.payments, presenter, this.bookings, this.matching, this.payments, this.audit, this.events),
@@ -161,5 +187,9 @@ export class Container {
       if (b && b.creditsAppliedCents > 0) await this.repos.promos.addCredit({ userId: b.customerId, amountCents: b.creditsAppliedCents, reason: `Credits returned · ${b.code}`, createdBy: null, expiresAt: null });
     });
     this.events.on("booking.completed", (e) => this.settlement.settle(e.bookingId));
+    this.events.on("booking.completed", async (e) => {
+      const b = await this.repos.bookings.findById(e.bookingId);
+      if (b) await this.account.referrals.rewardIfFirstJob(b.customerId);
+    });
   }
 }

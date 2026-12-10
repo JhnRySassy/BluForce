@@ -37,6 +37,12 @@ export class SupabaseProfileRepository extends SupabaseRepository implements IPr
   async revokeSessions(userId: string) {
     this.unwrap(await this.db.rpc("revoke_user_sessions", { p_user_id: userId }), "revoking sessions");
   }
+  async findByReferralCode(code: string) {
+    return toCamel<Profile>(this.maybe(await this.db.from("profiles").select("*").ilike("referral_code", code).maybeSingle(), "loading referral code")) ?? null;
+  }
+  async revokeSession(userId: string, sessionId: string) {
+    this.unwrap(await this.db.rpc("revoke_user_session", { p_user_id: userId, p_session_id: sessionId }), "signing out device");
+  }
   async listDueDeletions(before: Date) {
     return this.many<Profile>(this.unwrap(await this.db.from("profiles").select("*").eq("status", "deletion_requested").lte("deletion_requested_at", before.toISOString()), "listing deletions"));
   }

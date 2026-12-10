@@ -9,6 +9,8 @@ export interface AuthContext {
   aal: "aal1" | "aal2";
   emailVerified: boolean;
   phoneVerified: boolean;
+  /** Supabase auth session id (one per signed-in device), used by Trusted devices (I14b). */
+  sessionId?: string | null;
 }
 
 /** Verifies Supabase access tokens. Two strategies share one contract (polymorphism). */
@@ -25,6 +27,7 @@ export abstract class TokenVerifier {
       aal: p.aal === "aal2" ? "aal2" : "aal1",
       emailVerified: Boolean(meta.email_verified ?? p.email_confirmed_at ?? false),
       phoneVerified: Boolean(meta.phone_verified ?? false),
+      sessionId: typeof p.session_id === "string" ? p.session_id : null,
     };
   }
 }

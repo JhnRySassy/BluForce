@@ -16,6 +16,12 @@ export class StorageService {
     if (error) return null;
     return data.signedUrl;
   }
+  /** Public bucket (avatars) link. */
+  publicUrl(bucket: Bucket, path: string): string { return this.db.storage.from(bucket).getPublicUrl(path).data.publicUrl; }
+  async viewUrls(bucket: Bucket, paths: string[]): Promise<string[]> {
+    const urls = await Promise.all(paths.map((p) => this.createViewUrl(bucket, p)));
+    return urls.filter((u): u is string => Boolean(u));
+  }
   /** Ensures a client-supplied path belongs to the caller's folder. */
   ownsPath(userId: string, path: string): boolean {
     return path.startsWith(`${userId}/`) && !path.includes("..");

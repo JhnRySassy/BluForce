@@ -86,6 +86,24 @@ export class SupabaseProRepository extends SupabaseRepository implements IProRep
       return { ...pro, profile: r.pro.profile ? toCamel<Profile>(r.pro.profile) : null, priceCents: r.price_cents as number, distanceKm: d };
     }).sort((a, b) => (Number(b.isOnline) - Number(a.isOnline)) || ((a.distanceKm ?? 999) - (b.distanceKm ?? 999)) || b.ratingAvg - a.ratingAvg);
   }
+  async onTimeRate(proId: string) {
+    const v = this.unwrap(await this.db.rpc("pro_on_time_rate", { p_pro_id: proId }), "loading on-time rate") as number | null;
+    return v === null || v === undefined ? null : Number(v);
+  }
+  async listTop(q: { lat?: number; lng?: number; limit: number }) {
+    const rows = this.unwrap(await this.db.from("pro_profiles").select(`*, ${PROFILE}`).eq("verification_status", "approved").order("rating_avg", { ascending: false }).limit(Math.max(q.limit * 4, 20)), "listing top pros") ?? [];
+    return (rows as any[]).map((r) => {
+      const pro = mapPro(r);
+      const d = q.lat !== undefined && q.lng !== undefined && pro.lastLat !== null && pro.lastLng !== null ? distanceKm({ lat: q.lat, lng: q.lng }, { lat: pro.lastLat, lng: pro.lastLng }) : null;
+      return { ...pro, profile: r.profile ? toCamel<Profile>(r.profile) : null, distanceKm: d };
+    }).filter((p) => p.distanceKm === null || p.distanceKm <= 15)
+      .sort((a, b) => (Number(b.isOnline) - Number(a.isOnline)) || b.ratingAvg - a.ratingAvg || ((a.distanceKm ?? 99) - (b.distanceKm ?? 99)))
+      .slice(0, q.limit);
+  }
+  async countOnlineNear(lat: number, lng: number, radiusKm: number) {
+    const rows = this.unwrap(await this.db.from("pro_profiles").select("last_lat, last_lng").eq("verification_status", "approved").eq("is_online", true).eq("vacation_mode", false).not("last_lat", "is", null), "counting pros") ?? [];
+    return (rows as { last_lat: number; last_lng: number }[]).filter((r) => distanceKm({ lat, lng }, { lat: r.last_lat, lng: r.last_lng }) <= radiusKm).length;
+  }
   async listExpiringDocuments(withinDays: number) {
     const until = new Date(Date.now() + withinDays * 86_400_000).toISOString().slice(0, 10);
     return this.many<ProDocument>(this.unwrap(await this.db.from("pro_documents").select("*").eq("status", "approved").not("expires_at", "is", null).lte("expires_at", until), "listing expiring documents"));

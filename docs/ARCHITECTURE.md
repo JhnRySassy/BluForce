@@ -94,18 +94,25 @@ any active state → CANCELLED | DISPUTED
 
 ## Mobile app structure (Expo Router)
 
+Every screen is built 1:1 from the BLUFORCE design file (artboard ids in each file's doc comment, e.g. `/** I4 · Wallet & payment (BF-Wallet) */`).
+UI stays functional components + hooks; everything that talks to the outside world is a class.
+
 ```
-app/_layout.tsx            fonts, providers, auth guards (Stack.Protected)
-app/(auth)/                welcome, sign-in, sign-up, verify-email, phone, forgot
-app/mfa.tsx                TOTP challenge
-app/onboarding.tsx         name + choose Customer or Pro
-app/(customer)/(tabs)/     home, bookings, inbox, account
-app/(customer)/…           service, book (4 steps), booking (live tracking), chat, rate, report, addresses
-app/pro/                   welcome (P0), verify checklist (P1), documents, orientation, quiz, rates, payout
-app/pro/(tabs)/            home (online + offers), jobs, earnings, inbox, settings
-app/pro/job/[id].tsx       on the way → arrived → start code → extra work → complete with photos
-app/security.tsx           phone verification, two-step sign-in, password, sign out everywhere, delete account
-src/components/ui.tsx      reusable design-system components (Text, Button, Input, Card, Pill, CodeInput…)
+app/_layout.tsx              fonts, providers, auth guards (Stack.Protected)
+app/(auth)/                  A1 splash, A2 intro, A3 sign-in, A4 OTP (+ email, sign-up, forgot)
+app/onboarding/              A5 role, permissions, setup, A6 location
+app/(customer)/(tabs)/       B1 home · I1 bookings · I2 inbox · I3 me   (NavIsland, search orb → B2)
+app/(customer)/…             C categories, D service, E/F pros, G1–G4 booking, H1–H7 live job, I4–I14 account
+app/pro/                     P0 welcome, P1 checklist (id, nbi, skills, payout, orientation, quiz), pending, rejected, approved
+app/pro/(tabs)/              P2 home · jobs · P6 earnings · P7 me   (NavIsland, bolt orb → P3 request)
+app/pro/…                    P3 request/accepted, P4 job/arrived/extra/upcoming/reschedule/cancel-job, P5 complete/rate-customer,
+                             P6 earning/payouts/cash-out, P7 profile/availability/area/rates/payout/reviews/documents/…
+src/design/                  tokens.ts (colors, fonts), kit.tsx (T, Btn, Card, In, Sheet…), Icon.tsx, NavIsland.tsx, MapArt.tsx, pro.tsx
+src/services/                ApiClient-backed classes: CatalogService, BookingService, AccountService, ProService,
+                             PhotoService, PayMongoTokenizer — one instance each in services/index.ts
+src/booking/                 BookingDraft (immutable value object) + BookingFlowProvider shared by D → G4
+src/screens/                 views shared by both apps: ChatView, CallSheetView, SafetyView, NotificationsView, SupportView, LogoutView
+src/components/ui.tsx        legacy primitives for code-only screens (email/MFA/security…), restyled on the same tokens
 ```
 
 The guard decides what's reachable: signed-out users only see auth screens; pros who aren't approved only see the verification flow (and land on Pending after submitting); approved pros see the work tabs. Switching between Customer and Pro mode swaps the route group and the theme (light ↔ dark).

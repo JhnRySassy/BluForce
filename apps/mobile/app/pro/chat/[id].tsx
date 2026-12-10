@@ -1,6 +1,8 @@
 import { useLocalSearchParams } from "expo-router";
-import { ChatScreen } from "@/components/ChatScreen";
+import { ChatView } from "@/screens/ChatView";
+
+/** P4d · Chat with the customer (BF-T-Chat) */
 export default function ProChat() {
-  const { id } = useLocalSearchParams<{ id: string }>();
-  return <ChatScreen bookingId={id} />;
+  const { id, draft } = useLocalSearchParams<{ id: string; draft?: string }>();
+  return <ChatView bookingId={id} side="pro" initialDraft={draft} />;
 }

@@ -5,12 +5,12 @@ import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
-import { useFonts, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
-import { BricolageGrotesque_600SemiBold, BricolageGrotesque_800ExtraBold } from "@expo-google-fonts/bricolage-grotesque";
+import { useFonts, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
+import { BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold, BricolageGrotesque_800ExtraBold } from "@expo-google-fonts/bricolage-grotesque";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ThemeScope } from "@/providers/ThemeProvider";
 import { useNotificationRouting } from "@/lib/push";
-import { Loading } from "@/components/ui";
+import { Loading } from "@/design/kit";
 
 void SplashScreen.preventAutoHideAsync();
 const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } });
@@ -18,7 +18,7 @@ const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15
 AppState.addEventListener("change", (s) => { if (Platform.OS !== "web") focusManager.setFocused(s === "active"); });
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({ Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, BricolageGrotesque_600SemiBold, BricolageGrotesque_800ExtraBold });
+  const [fontsLoaded] = useFonts({ Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold, BricolageGrotesque_800ExtraBold });
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
@@ -46,6 +46,8 @@ function RootNavigator() {
         <Stack.Protected guard={ready && mode === "customer"}><Stack.Screen name="(customer)" /></Stack.Protected>
         <Stack.Protected guard={ready && mode === "pro"}><Stack.Screen name="pro" /></Stack.Protected>
         <Stack.Protected guard={ready}><Stack.Screen name="security" /></Stack.Protected>
+        <Stack.Screen name="legal" />
+        <Stack.Screen name="no-coverage" />
         <Stack.Screen name="auth/callback" />
         <Stack.Screen name="reset-password" />
         <Stack.Screen name="payment/[result]" />

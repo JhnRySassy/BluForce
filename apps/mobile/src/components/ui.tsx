@@ -4,6 +4,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { useTheme } from "@/providers/ThemeProvider";
 import { fonts, palette, radius, space } from "@/theme";
+import { Circle, In, goBack } from "@/design/kit";
 
 // ---------- Typography ----------
 type Variant = "display" | "title" | "h2" | "body" | "bodyBold" | "label" | "small";
@@ -26,15 +27,15 @@ export function Screen({ children, scroll = true, refreshing, onRefresh, footer,
   children: ReactNode; scroll?: boolean; refreshing?: boolean; onRefresh?: () => void; footer?: ReactNode; padded?: boolean; style?: StyleProp<ViewStyle>; bg?: string;
 }) {
   const t = useTheme();
-  const inner = [{ padding: padded ? space(5) : 0, gap: space(4) }, style];
+  const inner = [{ padding: padded ? 20 : 0, gap: 20 }, style];
   return (
     <SafeAreaView edges={["top", "left", "right"]} style={{ flex: 1, backgroundColor: bg ?? t.bg }}>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
         {scroll ? (
-          <ScrollView contentContainerStyle={[inner, { paddingBottom: space(10) }]} keyboardShouldPersistTaps="handled"
+          <ScrollView contentContainerStyle={[inner, { paddingBottom: 32, flexGrow: 1 }]} keyboardShouldPersistTaps="handled"
             refreshControl={onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} tintColor={t.mut} /> : undefined}>{children}</ScrollView>
         ) : <SafeAreaView edges={["bottom"]} style={[{ flex: 1 }, inner]}>{children}</SafeAreaView>}
-        {footer && <SafeAreaView edges={["bottom"]} style={{ padding: space(4), borderTopWidth: 1, borderColor: t.line, backgroundColor: t.card }}>{footer}</SafeAreaView>}
+        {footer && <SafeAreaView edges={["bottom"]} style={{ paddingTop: 14, paddingHorizontal: 20, paddingBottom: 26, borderTopWidth: 1, borderColor: t.mode === "pro" ? palette.navy3 : palette.line, backgroundColor: t.mode === "pro" ? palette.navy : palette.white }}>{footer}</SafeAreaView>}
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -44,7 +45,7 @@ export function Row({ children, gap = 3, style, justify }: { children: ReactNode
 }
 export function Card({ children, style, onPress }: { children: ReactNode; style?: StyleProp<ViewStyle>; onPress?: () => void }) {
   const t = useTheme();
-  const s = [{ backgroundColor: t.card, borderRadius: radius.lg, padding: space(4), borderWidth: 1, borderColor: t.line, gap: space(2) }, style];
+  const s = [{ backgroundColor: t.card, borderRadius: 24, padding: 16, borderWidth: 1, borderColor: t.mode === "pro" ? palette.navy3 : palette.line, gap: space(2) }, style];
   return onPress ? <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [s, pressed && { opacity: 0.85 }]}>{children}</Pressable> : <View style={s}>{children}</View>;
 }
 export function Divider() { const t = useTheme(); return <View style={{ height: 1, backgroundColor: t.line }} />; }
@@ -57,26 +58,26 @@ export function Button({ title, onPress, kind = "primary", loading, disabled, ic
   const t = useTheme();
   const map: Record<BtnKind, { bg: string; fg: string; border?: string }> = {
     primary: { bg: t.primary, fg: t.onPrimary }, accent: { bg: t.accent, fg: t.onAccent },
-    outline: { bg: "transparent", fg: t.text, border: t.mode === "pro" ? palette.navy3 : "#D5D8CC" }, ghost: { bg: "transparent", fg: t.text },
-    danger: { bg: palette.badBg, fg: palette.bad },
+    outline: { bg: t.mode === "pro" ? "transparent" : palette.white, fg: t.text, border: t.mode === "pro" ? palette.navy4 : "#D5D8CC" }, ghost: { bg: "transparent", fg: t.text },
+    danger: { bg: "#B3262E", fg: palette.white },
   };
   const c = map[kind];
   const off = disabled || loading;
   return (
     <Pressable accessibilityRole="button" accessibilityState={{ disabled: !!off, busy: !!loading }} disabled={off} onPress={onPress}
-      style={({ pressed }) => [{ minHeight: 56, borderRadius: radius.pill, paddingHorizontal: space(5), alignItems: "center", justifyContent: "center", flexDirection: "row", gap: space(2), backgroundColor: c.bg, borderWidth: c.border ? 1.5 : 0, borderColor: c.border, opacity: off ? 0.5 : pressed ? 0.85 : 1 }, style]}>
-      {loading ? <ActivityIndicator color={c.fg} /> : <>{icon}<RNText style={{ fontFamily: fonts.bodyXBold, fontSize: 15, color: c.fg }}>{title}</RNText></>}
+      style={({ pressed }) => [{ minHeight: 56, borderRadius: radius.pill, paddingHorizontal: space(5), alignItems: "center", justifyContent: "center", flexDirection: "row", gap: space(2), backgroundColor: c.bg, borderWidth: c.border ? 1.5 : 0, borderColor: c.border, opacity: loading ? 0.85 : 1, transform: [{ scale: pressed ? 0.97 : 1 }] }, disabled && (kind === "primary" || kind === "accent") && { backgroundColor: t.mode === "pro" ? palette.navy4 : palette.line }, style]}>
+      {loading ? <ActivityIndicator color={c.fg} /> : <>{icon}<RNText style={{ fontFamily: fonts.bodyXBold, fontSize: 16, color: disabled && (kind === "primary" || kind === "accent") ? (t.mode === "pro" ? palette.proMut : "#8A90A0") : c.fg }}>{title}</RNText></>}
     </Pressable>
   );
 }
 
+/** `.in` — 56px, r14, 1.5px border with the Force Blue focus ring (delegates to the design kit). */
 export const Input = forwardRef<React.ComponentRef<typeof TextInput>, TextInputProps & { label?: string; error?: string | null; hint?: string }>(function Input({ label, error, hint, style, ...rest }, ref) {
   const t = useTheme();
   return (
-    <View style={{ gap: space(1.5) }}>
-      {label && <Text variant="small" muted>{label}</Text>}
-      <TextInput ref={ref} placeholderTextColor={t.mut} {...rest}
-        style={[{ minHeight: 52, borderRadius: radius.sm, borderWidth: 1.5, borderColor: error ? palette.bad : t.mode === "pro" ? palette.navy3 : "#D5D8CC", backgroundColor: t.input, color: t.text, paddingHorizontal: space(3.5), fontFamily: fonts.bodySemi, fontSize: 16 }, rest.multiline && { minHeight: 100, paddingTop: space(3), textAlignVertical: "top" }, style]} />
+    <View style={{ gap: 8 }}>
+      {label && <RNText style={{ fontFamily: fonts.bodyBold, fontSize: 13, color: t.mut }}>{label}</RNText>}
+      <In ref={ref} invalid={!!error} {...rest} style={style} />
       {error ? <Text variant="small" color={palette.bad}>{error}</Text> : hint ? <Text variant="small" muted>{hint}</Text> : null}
     </View>
   );
@@ -132,7 +133,7 @@ export function CodeInput({ value, onChange, length = 6 }: { value: string; onCh
     <View>
       <Row gap={2} style={{ justifyContent: "center" }}>
         {Array.from({ length }, (_, i) => (
-          <View key={i} style={{ width: 46, height: 56, borderRadius: radius.sm, borderWidth: 1.5, borderColor: i === value.length ? t.primary : t.line, backgroundColor: t.input, alignItems: "center", justifyContent: "center" }}>
+          <View key={i} style={{ width: 48, height: 60, borderRadius: 14, borderWidth: 1.5, borderColor: i === value.length ? (t.mode === "pro" ? palette.volt : palette.blue) : t.mode === "pro" ? palette.navy4 : "#D5D8CC", backgroundColor: t.input, alignItems: "center", justifyContent: "center" }}>
             <RNText style={{ fontFamily: fonts.display, fontSize: 24, color: t.text }}>{value[i] ?? ""}</RNText>
           </View>
         ))}
@@ -149,14 +150,11 @@ export function Section({ title, action, children }: { title: string; action?: R
 
 export function Header({ title, onBack, right }: { title?: string; onBack?: () => void; right?: ReactNode }) {
   const t = useTheme();
-  const back = onBack && (() => {
-    // onBack is usually router.back; with no history (deep link / refresh) fall back to the section start.
-    if (onBack === router.back && !router.canGoBack()) { router.replace(t.mode === "pro" ? "/pro" : "/"); return; }
-    onBack();
-  });
+  // onBack is usually router.back; with no history (deep link / refresh) fall back to the section start.
+  const back = onBack && (() => (onBack === router.back ? goBack(t.mode === "pro" ? "/pro" : "/") : onBack()));
   return (
     <Row justify="space-between" style={{ minHeight: 44 }}>
-      {back ? <Pressable accessibilityRole="button" accessibilityLabel="Back" hitSlop={12} onPress={back} style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: t.card, borderWidth: 1, borderColor: t.line, alignItems: "center", justifyContent: "center" }}><RNText style={{ color: t.text, fontSize: 22, marginTop: -2 }}>‹</RNText></Pressable> : <View style={{ width: 44 }} />}
+      {back ? <Circle onPress={back} /> : <View style={{ width: 44 }} />}
       {title ? <Text variant="bodyBold" numberOfLines={1} style={{ flex: 1, textAlign: "center" }}>{title}</Text> : <View style={{ flex: 1 }} />}
       <View style={{ minWidth: 44, alignItems: "flex-end" }}>{right}</View>
     </Row>

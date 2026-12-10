@@ -1,5 +1,6 @@
-import type { EarningsDTO, PayoutDTO } from "@bluforce/shared";
-import type { IDisputeRepository, ILedgerRepository, IProRepository } from "../repositories/interfaces";
+import type { EarningsDTO, JobEarningsDTO, PayoutDTO } from "@bluforce/shared";
+import type { IBookingRepository, ICatalogRepository, IDisputeRepository, ILedgerRepository, IProfileRepository, IProRepository } from "../repositories/interfaces";
+import type { LedgerEntry } from "../domain/records";
 import { assertFound, BusinessRuleError } from "../core/errors";
 import type { Clock } from "../core/clock";
 import type { FieldCipher } from "../core/crypto";
@@ -20,6 +21,9 @@ export class EarningsService {
     private readonly cipher: FieldCipher,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly bookings?: IBookingRepository,
+    private readonly catalog?: ICatalogRepository,
+    private readonly profiles?: IProfileRepository,
   ) {}
 
   async summary(proId: string): Promise<EarningsDTO> {
@@ -30,9 +34,75 @@ export class EarningsService {
     const [bal, todayC, weekC, recent] = await Promise.all([
       this.ledger.balance(proId), this.ledger.sumSince(proId, today, [...kinds]), this.ledger.sumSince(proId, week, [...kinds]), this.ledger.list(proId, { page: 1, pageSize: 20 }),
     ]);
+    const monthStart = new Date(today); monthStart.setDate(1);
+    const prevMonth = new Date(monthStart); prevMonth.setMonth(prevMonth.getMonth() - 1);
+    const [since, account, settings] = await Promise.all([this.ledger.listSince(proId, prevMonth), this.pros.findPayoutAccount(proId), this.settings.get()]);
+    const earn = since.filter((e) => (kinds as readonly string[]).includes(e.kind));
+    const sum = (list: LedgerEntry[]) => list.reduce((s, e) => s + e.amountCents, 0);
+    const jobsIn = (list: LedgerEntry[]) => new Set(list.filter((e) => e.kind === "job").map((e) => e.bookingId)).size;
+    const between = (a: Date, b: Date) => earn.filter((e) => new Date(e.createdAt) >= a && new Date(e.createdAt) < b);
+    const pct = (cur: number, prev: number) => (prev > 0 ? Math.round(((cur - prev) / prev) * 100) : null);
+    const day = 86_400_000;
+    const tomorrow = new Date(today.getTime() + day);
+    const yesterday = new Date(today.getTime() - day);
+    const lastWeek = new Date(week.getTime() - 7 * day);
+    const todayList = between(today, tomorrow), weekList = between(week, tomorrow), monthList = between(monthStart, tomorrow);
+    const hours = [6, 9, 12, 15, 18];
+    const periods: NonNullable<EarningsDTO["periods"]> = {
+      today: {
+        totalCents: sum(todayList), jobs: jobsIn(todayList), changePct: pct(sum(todayList), sum(between(yesterday, today))),
+        bars: hours.map((h, i) => ({ label: h === 12 ? "12p" : h < 12 ? `${h}a` : `${h - 12}p`, cents: sum(todayList.filter((e) => { const x = new Date(e.createdAt).getHours(); return x >= (i === 0 ? 0 : h) && x < (hours[i + 1] ?? 24); })) })),
+      },
+      week: {
+        totalCents: sum(weekList), jobs: jobsIn(weekList), changePct: pct(sum(weekList), sum(between(lastWeek, week))),
+        bars: ["M", "T", "W", "T", "F", "S", "S"].map((label, i) => { const a = new Date(week.getTime() + i * day); return { label, cents: sum(between(a, new Date(a.getTime() + day))) }; }),
+      },
+      month: {
+        totalCents: sum(monthList), jobs: jobsIn(monthList), changePct: pct(sum(monthList), sum(between(prevMonth, monthStart))),
+        bars: [0, 1, 2, 3].map((w) => { const a = new Date(monthStart.getTime() + w * 7 * day); const b = w === 3 ? tomorrow : new Date(a.getTime() + 7 * day); return { label: `W${w + 1}`, cents: sum(between(a, b)) }; }),
+      },
+    };
+    const bookingIds = [...new Set(recent.items.map((e) => e.bookingId).filter((x): x is string => Boolean(x)))];
+    const bookings = this.bookings ? (await Promise.all(bookingIds.map((id) => this.bookings!.findById(id)))).filter((b): b is NonNullable<typeof b> => Boolean(b)) : [];
+    const services = this.catalog ? await this.catalog.listServices({ includeInactive: true }) : [];
+    const customers = this.profiles ? await this.profiles.findByIds(bookings.map((b) => b.customerId)) : [];
+    const label = (e: LedgerEntry) => {
+      const b = bookings.find((x) => x.id === e.bookingId);
+      const svc = b ? services.find((s) => s.id === b.serviceId)?.name ?? "Job" : "";
+      const cust = b ? shortName(customers.find((c) => c.id === b.customerId)?.fullName ?? null) : null;
+      if (e.kind === "payout") return { title: `Cash out · ${account?.type === "bank" ? "Bank" : "GCash"}`, svc };
+      if (e.kind === "payout_reversal") return { title: "Cash out returned", svc };
+      if (e.kind === "tip") return { title: `Tip${cust ? ` · ${cust}` : ""}`, svc };
+      if (e.kind === "extra_work") return { title: `Extra work${cust ? ` · ${cust}` : ""}`, svc };
+      if (e.kind === "adjustment") return { title: e.note ?? "Adjustment", svc };
+      return { title: `${svc}${cust ? ` · ${cust}` : ""}`, svc };
+    };
     return {
       availableCents: bal.availableCents, pendingCents: bal.pendingCents, todayCents: todayC, weekCents: weekC,
       jobs: recent.items.filter((e) => e.bookingId).map((e) => ({ bookingId: e.bookingId!, code: e.note ?? "", amountCents: e.amountCents, at: e.createdAt })),
+      periods, minCashOutCents: settings.minCashOutCents,
+      recent: recent.items.slice(0, 10).map((e) => ({ id: String(e.id), kind: e.kind, title: label(e).title, subtitle: e.createdAt, amountCents: e.amountCents, at: e.createdAt, bookingId: e.bookingId })),
+      payoutMethod: account ? { type: account.type, last4: account.accountLast4, bankName: account.bankName } : null,
+    };
+  }
+
+  /** P6e · Job earnings: price lines, platform fee and what the pro kept for one job. */
+  async jobEarnings(proId: string, bookingId: string): Promise<JobEarningsDTO> {
+    const b = assertFound(this.bookings ? await this.bookings.findById(bookingId) : null, "Job");
+    if (b.proId !== proId) throw new BusinessRuleError("not_your_job", "This job isn’t yours.");
+    const [entries, extra, svc, customer, s] = await Promise.all([
+      this.ledger.listForBooking(proId, bookingId), this.bookings!.listExtraWork(bookingId), this.catalog?.findService(b.serviceId) ?? null,
+      this.profiles?.findById(b.customerId) ?? null, this.settings.get(),
+    ]);
+    const approved = extra.filter((e) => e.status === "approved");
+    const extraTotal = approved.reduce((t, e) => t + e.amountCents, 0);
+    const base = b.jobPriceCents - extraTotal;
+    const tip = entries.filter((e) => e.kind === "tip").reduce((t, e) => t + e.amountCents, 0);
+    return {
+      bookingId, code: b.code, serviceName: svc?.name ?? "Job", quantity: b.quantity, customerName: shortName(customer?.fullName ?? null), completedAt: b.completedAt,
+      lines: [{ label: `${svc?.name ?? "Job"}${b.quantity > 1 ? ` × ${b.quantity}` : ""}`, cents: base }, ...approved.map((e) => ({ label: e.description, cents: e.amountCents }))],
+      jobTotalCents: b.jobPriceCents, platformFeeCents: b.platformFeeCents, platformFeeBps: s.platformFeeBps, tipCents: tip, earnedCents: b.proEarningsCents,
+      status: entries.length ? "Paid to your balance" : b.status === "AWAITING_CONFIRMATION" ? "Waiting for customer confirmation" : "Pending",
     };
   }
 
@@ -83,3 +153,5 @@ export class EarningsService {
     return { id: p.id, amountCents: p.amountCents, status: p.status, method: p.method, createdAt: p.createdAt };
   }
 }
+
+const shortName = (n: string | null) => { if (!n) return null; const [f, l] = n.trim().split(/\s+/); return l ? `${f} ${l[0]}.` : f ?? null; };

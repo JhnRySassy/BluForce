@@ -31,6 +31,10 @@ export class SupabasePaymentRepository extends SupabaseRepository implements IPa
   async updateRefund(id: string, patch: Partial<Refund>) {
     this.unwrap(await this.db.from("refunds").update(toSnake(patch)).eq("id", id), "updating refund");
   }
+  async listForCustomer(customerId: string, limit: number) {
+    const rows = this.unwrap(await this.db.from("payments").select("*, booking:bookings!inner(code, customer_id, service:services(name))").eq("booking.customer_id", customerId).in("status", ["paid", "refunded", "partially_refunded", "cash_collected"]).order("created_at", { ascending: false }).limit(limit), "listing transactions") ?? [];
+    return (rows as any[]).map((r) => ({ ...toCamel<Payment>(r), serviceName: r.booking?.service?.name ?? "Service", bookingCode: r.booking?.code ?? "" }));
+  }
   async listRefunds(q: PageQuery) {
     const res = await this.db.from("refunds").select("*, payment:payments!inner(booking_id, booking:bookings!inner(code))", { count: "exact" }).order("created_at", { ascending: false }).range(...this.range(q));
     const items = (this.unwrap(res, "listing refunds") ?? []).map((r: any) => ({ ...toCamel<Refund>(r), bookingId: r.payment.booking_id, bookingCode: r.payment.booking.code }));
@@ -59,6 +63,12 @@ export class SupabaseLedgerRepository extends SupabaseRepository implements ILed
     const res = await this.db.from("earnings_ledger").select("id", { count: "exact", head: true }).eq("booking_id", bookingId).eq("kind", kind);
     this.unwrap(res, "checking ledger");
     return (res.count ?? 0) > 0;
+  }
+  async listSince(proId: string, since: Date) {
+    return this.many<LedgerEntry>(this.unwrap(await this.db.from("earnings_ledger").select("*").eq("pro_id", proId).gte("created_at", since.toISOString()).order("created_at"), "listing ledger"));
+  }
+  async listForBooking(proId: string, bookingId: string) {
+    return this.many<LedgerEntry>(this.unwrap(await this.db.from("earnings_ledger").select("*").eq("pro_id", proId).eq("booking_id", bookingId).order("created_at"), "listing job earnings"));
   }
   async createPayout(p: Omit<Payout, "id" | "createdAt" | "providerRef" | "approvedBy">) {
     return toCamel<Payout>(this.unwrap(await this.db.from("payouts").insert(toSnake(p)).select("*").single(), "creating payout"));
@@ -113,5 +123,9 @@ export class SupabasePromoRepository extends SupabaseRepository implements IProm
   async consumeCredit(id: string, cents: number) {
     const cur = toCamel<Credit>(this.unwrap(await this.db.from("wallet_credits").select("*").eq("id", id).single(), "loading credit"));
     this.unwrap(await this.db.from("wallet_credits").update({ consumed_cents: Math.min(cur.amountCents, cur.consumedCents + cents) }).eq("id", id), "consuming credit");
+  }
+  async listAvailable(now: Date) {
+    const iso = now.toISOString();
+    return this.many<Promo>(this.unwrap(await this.db.from("promos").select("*").eq("is_active", true).lte("starts_at", iso).or(`ends_at.is.null,ends_at.gt.${iso}`).order("created_at", { ascending: false }).limit(20), "listing promos"));
   }
 }

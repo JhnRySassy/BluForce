@@ -2,7 +2,12 @@ import type { INotificationRepository, IProfileRepository } from "../repositorie
 import type { ChannelName, NotificationChannel } from "../providers/notifications/channels";
 import { TEMPLATES, type TemplateKey, type TemplateVars } from "../providers/notifications/templates";
 import type { Logger } from "../core/logger";
-import type { PageQuery } from "../domain/records";
+import type { PageQuery, Preferences } from "../domain/records";
+
+/** Which preference switch (P7i / I14) silences the push for a template. The inbox copy is always kept. */
+const PREF_FOR: Partial<Record<TemplateKey, keyof Preferences>> = {
+  job_request: "notifyJobRequests", new_message: "notifyMessages", payout_sent: "notifyPayouts", payout_on_hold: "notifyPayouts",
+};
 
 /** Saves every notification to the inbox (I5 / P2b) and fans it out over the template's channels. */
 export class NotificationService {
@@ -22,7 +27,9 @@ export class NotificationService {
       const payload = { ...data, screen: t.screen, kind: key };
       await this.repo.create({ userId, kind: key, title: t.title, body: t.body, data: payload });
       const [profile, pushTokens] = await Promise.all([this.profiles.findById(userId), this.repo.listPushTokens(userId)]);
-      const to = { userId, phone: profile?.phone ?? null, email: profile?.email ?? null, pushTokens };
+      const pref = PREF_FOR[key];
+      const muted = pref ? profile?.preferences?.[pref] === false : false;
+      const to = { userId, phone: profile?.phone ?? null, email: profile?.email ?? null, pushTokens: muted ? [] : pushTokens };
       await Promise.allSettled(t.channels.map(async (name) => {
         const ch = this.channels.get(name);
         if (!ch) return;

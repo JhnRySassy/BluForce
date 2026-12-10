@@ -3,6 +3,7 @@ import type { IAddressRepository, INotificationRepository, IProfileRepository, I
 import { assertFound, BusinessRuleError, ForbiddenError } from "../core/errors";
 import type { Address, Profile } from "../domain/records";
 import type { Clock } from "../core/clock";
+import { PreferenceService } from "./account/PreferenceService";
 
 /** The signed-in user's own account: profile, roles, addresses, devices, deletion. */
 export class ProfileService {
@@ -19,7 +20,7 @@ export class ProfileService {
     return this.toDTO(assertFound(p, "Profile"), pro?.verificationStatus ?? null, admin?.role ?? null);
   }
 
-  async update(userId: string, patch: { fullName?: string; phone?: string; avatarUrl?: string; activeMode?: "customer" | "pro" }): Promise<ProfileDTO> {
+  async update(userId: string, patch: { fullName?: string; phone?: string; avatarUrl?: string; email?: string; activeMode?: "customer" | "pro" }): Promise<ProfileDTO> {
     const me = assertFound(await this.profiles.findById(userId), "Profile");
     if (patch.activeMode === "pro" && !me.isPro) throw new BusinessRuleError("not_a_pro", "Start a BLUFORCE Pro application first.");
     await this.profiles.update(userId, patch);
@@ -77,6 +78,9 @@ export class ProfileService {
   }
   private addressDTO = (a: Address): AddressDTO => ({ id: a.id, label: a.label, line1: a.line1, city: a.city, lat: a.lat, lng: a.lng, notes: a.notes, isDefault: a.isDefault });
   private toDTO(p: Profile, proStatus: ProfileDTO["proStatus"], adminRole: ProfileDTO["adminRole"]): ProfileDTO {
-    return { id: p.id, fullName: p.fullName, email: p.email, phone: p.phone, avatarUrl: p.avatarUrl, isCustomer: p.isCustomer, isPro: p.isPro, activeMode: p.activeMode, proStatus, adminRole, status: p.status };
+    return {
+      id: p.id, fullName: p.fullName, email: p.email, phone: p.phone, avatarUrl: p.avatarUrl, isCustomer: p.isCustomer, isPro: p.isPro, activeMode: p.activeMode, proStatus, adminRole, status: p.status,
+      referralCode: p.referralCode ?? null, createdAt: p.createdAt, preferences: PreferenceService.resolve(p.preferences),
+    };
   }
 }

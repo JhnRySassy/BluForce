@@ -17,6 +17,9 @@ const EnvSchema = z.object({
   PAYMONGO_SECRET_KEY: z.string().optional().default(""),
   PAYMONGO_WEBHOOK_SECRET: z.string().optional().default(""),
   PAYMENT_SUCCESS_URL: z.string().default("bluforce://payment/success"),
+  /** H6 / P4e calls: "hotline" routes both sides through the BLUFORCE support line (numbers stay private); "direct" dials the other party (testing only). */
+  CALL_MODE: z.enum(["hotline", "direct"]).default("hotline"),
+  SUPPORT_PHONE: z.string().default("+63280000000"),
   PAYMENT_CANCEL_URL: z.string().default("bluforce://payment/cancel"),
   EXPO_ACCESS_TOKEN: z.string().optional().default(""),
   SEMAPHORE_API_KEY: z.string().optional().default(""),

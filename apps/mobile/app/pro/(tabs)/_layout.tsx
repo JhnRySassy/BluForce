@@ -1,18 +1,27 @@
 import { Tabs } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
-import { fonts, palette } from "@/theme";
+import { NavIsland } from "@/design/NavIsland";
+import { useAuth } from "@/providers/AuthProvider";
+import { useOffers } from "@/hooks/usePro";
+import { useRealtimeInvalidate } from "@/hooks/useRealtime";
 
-type Icon = React.ComponentProps<typeof Ionicons>["name"];
-const tab = (title: string, icon: Icon) => ({ title, tabBarIcon: ({ color, focused }: { color: import("react-native").ColorValue; focused: boolean }) => <Ionicons name={focused ? icon : (`${icon}-outline` as Icon)} size={24} color={color as string} /> });
-
+/** Pro nav island: Home (P2) · Jobs · Bolt orb → Job request (P3) · Earnings (P6) · Me (P7). */
 export default function ProTabs() {
+  const { profile } = useAuth();
+  const offers = useOffers();
+  useRealtimeInvalidate("booking_offers", profile ? `pro_id=eq.${profile.id}` : undefined, [["pro-offers"], ["pro-dashboard"]], !!profile);
+  const n = offers.data?.length ?? 0;
   return (
-    <Tabs screenOptions={{ headerShown: false, tabBarActiveTintColor: palette.volt, tabBarInactiveTintColor: palette.mutDark, tabBarStyle: { backgroundColor: palette.navy2, borderTopColor: palette.navy3, height: 64 }, tabBarLabelStyle: { fontFamily: fonts.bodyBold, fontSize: 11 } }}>
-      <Tabs.Screen name="home" options={tab("Home", "flash")} />
-      <Tabs.Screen name="jobs" options={tab("Jobs", "briefcase")} />
-      <Tabs.Screen name="earnings" options={tab("Earnings", "wallet")} />
-      <Tabs.Screen name="inbox" options={tab("Inbox", "notifications")} />
-      <Tabs.Screen name="settings" options={tab("Me", "person")} />
+    <Tabs
+      screenOptions={{ headerShown: false, sceneStyle: { backgroundColor: "#0A1128" } }}
+      tabBar={(props) => (
+        <NavIsland {...props} pro
+          items={[{ route: "home", label: "Home", icon: "home" }, { route: "jobs", label: "Jobs", icon: "calendar" }, { route: "earnings", label: "Earnings", icon: "wallet" }, { route: "me", label: "Me", icon: "user" }]}
+          orb={{ href: "/pro/request", icon: "bolt", label: n ? `Job requests, ${n} new` : "Job requests", badge: n > 0 }} />
+      )}>
+      <Tabs.Screen name="home" />
+      <Tabs.Screen name="jobs" />
+      <Tabs.Screen name="earnings" />
+      <Tabs.Screen name="me" />
     </Tabs>
   );
 }

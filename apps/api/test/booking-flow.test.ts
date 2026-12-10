@@ -72,6 +72,9 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
 
     const [offer] = await jobs.listOffers(PRO);
     expect(offer?.booking.proEarningsCents).toBe(187_000);
+    // P3 shows who's asking, but never the street address before the pro accepts.
+    expect(offer?.booking).toHaveProperty("customerName");
+    expect(offer?.booking.address.line1).toBe(offer?.booking.address.city);
     await jobs.accept(PRO, offer!.id);
     await jobs.enRoute(PRO, booking.id);
     await jobs.arrive(PRO, booking.id);

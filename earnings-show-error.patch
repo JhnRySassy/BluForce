@@ -1,0 +1,12 @@
+diff --git a/apps/mobile/app/pro/(tabs)/earnings.tsx b/apps/mobile/app/pro/(tabs)/earnings.tsx
+index e6eb37c..f309e44 100644
+--- a/apps/mobile/app/pro/(tabs)/earnings.tsx
++++ b/apps/mobile/app/pro/(tabs)/earnings.tsx
+@@ -24,6 +24,7 @@ export default function Earnings() {
+     <Screen nav refreshing={q.isRefetching} onRefresh={() => q.refetch()}>
+       <T d s={32}>Earnings</T>
+       <View style={{ flexDirection: "row", gap: 8 }}>{PER.map(([k, n]) => <Chip key={k} label={n} on={p === k} onPress={() => setP(k)} />)}</View>
++      {q.isError && <ErrorNote message={errorMessage(q.error)} onRetry={() => q.refetch()} />}
+       {q.isLoading ? <Skeleton h={250} /> : (
+         <Card style={{ padding: 20, gap: 14 }}>
+           <Row align="flex-start">

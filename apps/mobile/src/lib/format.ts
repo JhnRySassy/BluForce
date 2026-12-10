@@ -53,6 +53,11 @@ export const firstName = (n: string | null | undefined) => (n ?? "").trim().spli
 export const km = (n: number | null | undefined) => (n == null ? "" : `${n < 10 ? n.toFixed(1) : Math.round(n)} km`);
 /** ₱ without decimals for whole pesos (design: "₱1,600"). */
 export const pesoWhole = (cents: number) => `₱${Math.round(cents / 100).toLocaleString("en-US")}`;
+/** ₱ with centavos only when there are any: "₱350", "₱297.50" (money that must add up exactly). */
+export const pesoExact = (cents: number) => {
+  const v = Math.round(cents) / 100;
+  return `₱${v.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
+};
 /** "+₱2,083" / "−₱3,500" */
 export const signed = (cents: number) => `${cents < 0 ? "−" : "+"}${pesoWhole(Math.abs(cents))}`;
 /** "02:14" / "1:02:14" */

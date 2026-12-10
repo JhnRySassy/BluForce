@@ -125,6 +125,18 @@ export const TEMPLATES = {
     screen: "pro/payouts",
     channels: ["push"],
   }),
+  cash_due_paused: (v: Vars) => ({
+    title: "Cash jobs paused",
+    body: `You owe BLUFORCE ${formatPHP(Number(v.amount))} from cash jobs. You'll get online jobs only until it's paid. Pay it now in Earnings, or it comes out of your next online earnings.`,
+    screen: "pro/earnings",
+    channels: ["push", "sms"],
+  }),
+  cash_due_paid: (v: Vars) => ({
+    title: "Cash due paid",
+    body: `We received your ${formatPHP(Number(v.amount))} payment. Thanks!`,
+    screen: "pro/earnings",
+    channels: ["push"],
+  }),
   dispute_update: (v: Vars) => ({
     title: "Update on your case",
     body: String(v.note ?? "Your case was resolved."),

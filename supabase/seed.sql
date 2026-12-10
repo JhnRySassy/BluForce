@@ -2,7 +2,8 @@
 insert into platform_settings (key, value) values
   ('platformFeeBps', '1500'), ('serviceFeeCents', '19900'), ('acceptWindowSeconds', '60'),
   ('matchingRadiusKm', '10'), ('maxOffersPerBooking', '5'), ('lateCancelFeeCents', '10000'),
-  ('lateCancelWindowMinutes', '60'), ('noShowWaitMinutes', '30'), ('autoConfirmHours', '24'), ('minCashOutCents', '50000')
+  ('lateCancelWindowMinutes', '60'), ('noShowWaitMinutes', '30'), ('autoConfirmHours', '24'), ('minCashOutCents', '50000'),
+  ('dueLimitCents', '150000'), ('dueMaxDays', '7')
 on conflict (key) do nothing;
 
 insert into service_areas (name, city, center_lat, center_lng, radius_km, is_active) values

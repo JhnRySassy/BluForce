@@ -25,6 +25,7 @@ import {
   SupabaseOfferRepository,
 } from "./repositories/BookingRepository";
 import {
+  SupabaseDueRepository,
   SupabaseLedgerRepository,
   SupabasePaymentRepository,
   SupabasePromoRepository,
@@ -80,6 +81,7 @@ import { DisputeService } from "./services/DisputeService";
 import { ProOnboardingService } from "./services/ProOnboardingService";
 import { ProAccountService } from "./services/ProAccountService";
 import { EarningsService } from "./services/EarningsService";
+import { DueService } from "./services/DueService";
 import { AdminOverviewService } from "./services/admin/AdminOverviewService";
 import { AdminBookingService } from "./services/admin/AdminBookingService";
 import { AdminVerificationService } from "./services/admin/AdminVerificationService";
@@ -129,6 +131,7 @@ export class Container {
   readonly onboarding: ProOnboardingService;
   readonly proAccount: ProAccountService;
   readonly earnings: EarningsService;
+  readonly due: DueService;
   readonly admin;
   /** Customer & pro account screens (I3–I14, H7, P7m, P7i). */
   readonly account;
@@ -164,6 +167,7 @@ export class Container {
       messages: new SupabaseMessageRepository(this.db),
       payments: new SupabasePaymentRepository(this.db),
       ledger: new SupabaseLedgerRepository(this.db),
+      due: new SupabaseDueRepository(this.db),
       promos: new SupabasePromoRepository(this.db),
       disputes: new SupabaseDisputeRepository(this.db),
       reviews: new SupabaseReviewRepository(this.db),
@@ -237,15 +241,29 @@ export class Container {
       new PricingCalculator(),
       this.clock,
     );
+    const paymentRegistry = new PaymentProviderRegistry(paymentProviders);
     this.payments = new PaymentService(
       repos.payments,
       repos.bookings,
       repos.profiles,
-      new PaymentProviderRegistry(paymentProviders),
+      paymentRegistry,
       this.events,
       this.notifications,
       { success: env.PAYMENT_SUCCESS_URL, cancel: env.PAYMENT_CANCEL_URL },
       log,
+    );
+    this.due = new DueService(
+      repos.due,
+      repos.ledger,
+      this.settings,
+      paymentRegistry,
+      this.notifications,
+      this.clock,
+      log,
+      { success: env.PAYMENT_SUCCESS_URL, cancel: env.PAYMENT_CANCEL_URL },
+    );
+    this.payments.onOtherPayments((provider, event) =>
+      this.due.handleGatewayEvent(provider, event),
     );
     this.matching = new MatchingService(
       repos.bookings,
@@ -258,6 +276,7 @@ export class Container {
       this.events,
       this.clock,
       log,
+      this.due,
     );
     const presenter = new BookingPresenter(
       repos.bookings,
@@ -296,6 +315,7 @@ export class Container {
       this.payments,
       this.clock,
       log,
+      this.due,
     );
     this.jobs = new JobService(
       repos.bookings,
@@ -367,6 +387,7 @@ export class Container {
       repos.bookings,
       repos.catalog,
       repos.profiles,
+      this.due,
     );
     this.account = {
       preferences: new PreferenceService(repos.profiles, this.notifications),

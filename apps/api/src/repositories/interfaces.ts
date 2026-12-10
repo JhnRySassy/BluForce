@@ -328,6 +328,21 @@ export interface ILedgerRepository {
   listForBooking(proId: string, bookingId: string): Promise<R.LedgerEntry[]>;
 }
 
+/** Cash due owed by pros (pro_due_ledger) and their payments of it (due_payments). */
+export interface IDueRepository {
+  add(e: Omit<R.DueEntry, "id" | "createdAt">): Promise<R.DueEntry>;
+  /** All entries of one pro, oldest first. */
+  list(proId: string): Promise<R.DueEntry[]>;
+  hasCashJobEntry(bookingId: string): Promise<boolean>;
+  createPayment(p: Omit<R.DuePayment, "id" | "createdAt">): Promise<R.DuePayment>;
+  updatePayment(
+    id: string,
+    patch: Partial<Pick<R.DuePayment, "status" | "providerRef" | "providerPaymentId" | "checkoutUrl">>,
+  ): Promise<R.DuePayment>;
+  findPaymentByProviderRef(provider: string, providerRef: string): Promise<R.DuePayment | null>;
+  findPendingPayment(proId: string): Promise<R.DuePayment | null>;
+}
+
 export interface IPromoRepository {
   findByCode(code: string): Promise<R.Promo | null>;
   findById(id: string): Promise<R.Promo | null>;

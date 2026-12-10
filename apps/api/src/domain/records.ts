@@ -298,6 +298,33 @@ export interface LedgerEntry {
   amountCents: number;
   availableAt: string;
   note: string | null;
+  /** Earnings the pro already holds in cash: shown in history and charts, never in the cash-out wallet. */
+  cash?: boolean;
+  createdAt: string;
+}
+/** What a pro owes BLUFORCE from cash jobs. Sum of amountCents; positive = the pro owes. Rows are never updated. */
+export interface DueEntry {
+  id: number;
+  proId: string;
+  bookingId: string | null;
+  duePaymentId: string | null;
+  /** cash_job: +platform share kept in cash · offset: −taken from online earnings · payment: −paid by the pro · adjustment: admin fix */
+  kind: "cash_job" | "offset" | "payment" | "adjustment";
+  amountCents: number;
+  note: string | null;
+  createdAt: string;
+}
+/** A pro paying their cash due through the payment gateway (GCash / bank). */
+export interface DuePayment {
+  id: string;
+  proId: string;
+  amountCents: number;
+  method: string;
+  provider: string;
+  providerRef: string | null;
+  providerPaymentId: string | null;
+  checkoutUrl: string | null;
+  status: "pending" | "paid" | "failed";
   createdAt: string;
 }
 export interface Payout {

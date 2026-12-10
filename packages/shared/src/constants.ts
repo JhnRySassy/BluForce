@@ -19,6 +19,10 @@ export const DEFAULT_SETTINGS = {
   autoConfirmHours: 24,
   /** Minimum balance a pro can cash out, in centavos. */
   minCashOutCents: 50_000,
+  /** Cash jobs: once a pro owes BLUFORCE this much (centavos), they stop getting cash jobs until they pay. */
+  dueLimitCents: 150_000,
+  /** Cash jobs: days a due can stay unpaid before the pro stops getting cash jobs. */
+  dueMaxDays: 7,
 } as const;
 
 export type PlatformSettings = { -readonly [K in keyof typeof DEFAULT_SETTINGS]: number };

@@ -47,6 +47,14 @@ export function proRoutes(c: Container): Router {
   r.get("/earnings", async (req, res) => { res.json(await c.earnings.summary(uid(req))); });
   r.get("/earnings/jobs/:bookingId", async (req, res) => { res.json(await c.earnings.jobEarnings(uid(req), param(req, "bookingId"))); });
   r.get("/earnings/history", async (req, res) => { const q = parse(Pagination, req.query); res.json(await c.earnings.history(uid(req), q.page, q.pageSize)); });
+  // cash due (what the pro owes BLUFORCE from cash jobs)
+  r.get("/due", async (req, res) => { res.json(await c.due.summary(uid(req))); });
+  r.post("/due/pay", async (req, res) => {
+    const m = (req.body as { method?: unknown } | undefined)?.method;
+    const method = m === "card" || m === "paymaya" ? m : "gcash";
+    const out = await c.due.startPayment(uid(req), method);
+    res.status(201).json({ checkoutUrl: out.checkoutUrl, status: out.payment.status, amountCents: out.payment.amountCents });
+  });
   r.post("/payouts", async (req, res) => { res.status(201).json(await c.earnings.cashOut(uid(req), parse(CashOutInput, req.body).amountCents)); });
   r.get("/payouts", async (req, res) => { const q = parse(Pagination, req.query); res.json(await c.earnings.listPayouts(uid(req), q.page, q.pageSize)); });
 

@@ -37,6 +37,8 @@ const FIELDS: {
   { key: "noShowWaitMinutes", label: "No-show wait", unit: "min" },
   { key: "autoConfirmHours", label: "Auto-confirm after", unit: "hrs" },
   { key: "minCashOutCents", label: "Minimum cash-out", unit: "₱", scale: 100 },
+  { key: "dueLimitCents", label: "Cash due limit", unit: "₱", scale: 100 },
+  { key: "dueMaxDays", label: "Days to pay cash due", unit: "days" },
 ];
 
 export function SettingsPage() {

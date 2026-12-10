@@ -15,6 +15,7 @@ export function routeFor(screen: string, data: Record<string, unknown>): string 
     case "pro/reschedule": return id ? `/pro/reschedule/${id}` : "/pro/jobs";
     case "pro/jobs": return "/pro/jobs";
     case "pro/payouts": return "/pro/payouts";
+    case "pro/earnings": return "/pro/earnings";
     case "pro/documents": return "/pro/documents";
     case "pro/verify": return "/pro/verify";
     case "pro/standards": return "/pro/standards";

@@ -15,6 +15,7 @@ import type { NotificationService } from "./NotificationService";
 import type { SettingsService } from "./SettingsService";
 import type { AuditService } from "./AuditService";
 import type { PayoutProvider } from "../providers/payouts/PayoutProvider";
+import type { DueService } from "./DueService";
 
 /** Pro earnings (P6), cash out (P6b) and payout approval by finance (W7). */
 export class EarningsService {
@@ -31,6 +32,7 @@ export class EarningsService {
     private readonly bookings?: IBookingRepository,
     private readonly catalog?: ICatalogRepository,
     private readonly profiles?: IProfileRepository,
+    private readonly due?: DueService,
   ) {}
 
   async summary(proId: string): Promise<EarningsDTO> {
@@ -50,10 +52,11 @@ export class EarningsService {
     monthStart.setDate(1);
     const prevMonth = new Date(monthStart);
     prevMonth.setMonth(prevMonth.getMonth() - 1);
-    const [since, account, settings] = await Promise.all([
+    const [since, account, settings, due] = await Promise.all([
       this.ledger.listSince(proId, prevMonth),
       this.pros.findPayoutAccount(proId),
       this.settings.get(),
+      this.due?.summary(proId),
     ]);
     const earn = since.filter((e) =>
       (kinds as readonly string[]).includes(e.kind),
@@ -153,7 +156,10 @@ export class EarningsService {
         return { title: `Extra work${cust ? ` · ${cust}` : ""}`, svc };
       if (e.kind === "adjustment")
         return { title: e.note ?? "Adjustment", svc };
-      return { title: `${svc}${cust ? ` · ${cust}` : ""}`, svc };
+      return {
+        title: `${svc}${cust ? ` · ${cust}` : ""}${e.cash ? " · Cash" : ""}`,
+        svc,
+      };
     };
     return {
       availableCents: bal.availableCents,
@@ -180,7 +186,9 @@ export class EarningsService {
           amountCents: e.amountCents,
           at: e.createdAt,
           bookingId: e.bookingId,
+          cash: !!e.cash,
         })),
+      ...(due ? { due } : {}),
       payoutMethod: account
         ? {
             type: account.type,
@@ -212,6 +220,11 @@ export class EarningsService {
     const tip = entries
       .filter((e) => e.kind === "tip")
       .reduce((t, e) => t + e.amountCents, 0);
+    const paid = entries.some((e) => e.kind === "job");
+    const cash = b.paymentMethod === "cash";
+    const earned = entries
+      .filter((e) => e.kind === "job")
+      .reduce((t, e) => t + e.amountCents, 0);
     return {
       bookingId,
       code: b.code,
@@ -233,9 +246,21 @@ export class EarningsService {
       platformFeeCents: b.platformFeeCents,
       platformFeeBps: s.platformFeeBps,
       tipCents: tip,
-      earnedCents: b.proEarningsCents,
-      status: entries.length
-        ? "Paid to your balance"
+      earnedCents: paid ? earned : b.proEarningsCents,
+      paid,
+      paymentMethod: b.paymentMethod,
+      // Cash: the pro holds the customer's cash; what isn't theirs goes back to BLUFORCE as cash due.
+      cash: cash
+        ? {
+            collectedCents: b.totalCents,
+            serviceFeeCents: b.serviceFeeCents,
+            remitCents: Math.max(0, b.totalCents - (paid ? earned : b.proEarningsCents)),
+          }
+        : null,
+      status: paid
+        ? cash
+          ? "Kept in cash"
+          : "Paid to your balance"
         : b.status === "AWAITING_CONFIRMATION"
           ? "Waiting for customer confirmation"
           : "Pending",

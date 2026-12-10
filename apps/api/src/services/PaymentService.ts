@@ -24,6 +24,19 @@ export class PaymentService {
     private readonly log: Logger,
   ) {}
 
+  /** Gateway events for payments that aren't booking payments (a pro paying their cash due). */
+  private otherHandler:
+    | ((
+        provider: string,
+        event:
+          | { type: "payment.paid"; providerRef: string; providerPaymentId: string | null }
+          | { type: "payment.failed"; providerRef: string },
+      ) => Promise<boolean>)
+    | null = null;
+  onOtherPayments(h: NonNullable<PaymentService["otherHandler"]>): void {
+    this.otherHandler = h;
+  }
+
   /** Creates a payment for a booking and returns the checkout link (null for cash or instant mock payments). */
   async charge(
     booking: Booking,
@@ -106,6 +119,8 @@ export class PaymentService {
       event.providerRef,
     );
     if (!payment) {
+      if (this.otherHandler && (await this.otherHandler(providerName, event)))
+        return;
       this.log.warn({ event }, "webhook for unknown payment");
       return;
     }

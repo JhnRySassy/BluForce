@@ -78,13 +78,33 @@ export interface NotificationDTO { id: string; kind: string; title: string; body
 export interface EarningsDTO {
   availableCents: number; pendingCents: number; todayCents: number; weekCents: number; jobs: { bookingId: string; code: string; amountCents: number; at: string }[];
   periods?: Record<"today" | "week" | "month", { totalCents: number; jobs: number; changePct: number | null; bars: { label: string; cents: number }[] }>;
-  recent?: { id: string; kind: string; title: string; subtitle: string; amountCents: number; at: string; bookingId: string | null }[];
+  /** `cash: true` = earnings the pro already holds in cash; they are not in the wallet. */
+  recent?: { id: string; kind: string; title: string; subtitle: string; amountCents: number; at: string; bookingId: string | null; cash?: boolean }[];
   payoutMethod?: { type: "gcash" | "bank"; last4: string; bankName: string | null } | null;
   minCashOutCents?: number;
+  due?: DueDTO;
+}
+/** What a pro owes BLUFORCE from cash jobs (platform fee + service fee), separate from the wallet. */
+export interface DueDTO {
+  dueCents: number; limitCents: number; maxDays: number;
+  /** When the current unpaid due started; null when nothing is owed. */
+  dueSince: string | null;
+  /** Last day to pay before cash jobs pause; null when nothing is owed. */
+  payBy: string | null;
+  /** True when the pro gets online jobs only until the due is paid. */
+  cashPaused: boolean;
+  pausedReason: "limit" | "overdue" | null;
+  /** A started GCash / bank payment still waiting for the gateway. */
+  pendingPayment: { id: string; amountCents: number; checkoutUrl: string | null } | null;
+  recent: { id: string; kind: "cash_job" | "offset" | "payment" | "adjustment"; title: string; amountCents: number; at: string; bookingId: string | null }[];
 }
 export interface JobEarningsDTO {
   bookingId: string; code: string; serviceName: string; quantity: number; customerName: string | null; completedAt: string | null;
   lines: { label: string; cents: number }[]; jobTotalCents: number; platformFeeCents: number; platformFeeBps: number; tipCents: number; earnedCents: number; status: string;
+  paid?: boolean;
+  paymentMethod?: string;
+  /** Cash jobs only: what the customer handed over, the service fee in it, and what goes back to BLUFORCE. */
+  cash?: { collectedCents: number; serviceFeeCents: number; remitCents: number } | null;
 }
 export interface PayoutDTO { id: string; amountCents: number; status: "requested" | "approved" | "sent" | "failed" | "on_hold"; method: string; createdAt: string }
 

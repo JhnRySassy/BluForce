@@ -22,6 +22,8 @@ export class Memory {
   payments = new Map<string, R.Payment>();
   refunds: R.Refund[] = [];
   ledger: R.LedgerEntry[] = [];
+  due: R.DueEntry[] = [];
+  duePayments: R.DuePayment[] = [];
   notifications: R.Notification[] = [];
   credits: R.Credit[] = [];
   seq = 20000;
@@ -314,7 +316,7 @@ export class Memory {
       },
       balance: async (p) => ({
         availableCents: this.ledger
-          .filter((e) => e.proId === p)
+          .filter((e) => e.proId === p && !e.cash)
           .reduce((s, e) => s + e.amountCents, 0),
         pendingCents: 0,
       }),
@@ -328,6 +330,32 @@ export class Memory {
       listPayouts: notUsed,
       listSince: async () => [],
       listForBooking: async () => [],
+    };
+  }
+  dueRepo(): I.IDueRepository {
+    return {
+      add: async (e) => {
+        const row: R.DueEntry = { ...e, id: this.due.length + 1, createdAt: now() };
+        this.due.push(row);
+        return row;
+      },
+      list: async (p) => this.due.filter((e) => e.proId === p),
+      hasCashJobEntry: async (b) =>
+        this.due.some((e) => e.bookingId === b && e.kind === "cash_job"),
+      createPayment: async (p) => {
+        const row: R.DuePayment = { ...p, id: randomUUID(), createdAt: now() };
+        this.duePayments.push(row);
+        return row;
+      },
+      updatePayment: async (id, patch) => {
+        const row = this.duePayments.find((x) => x.id === id)!;
+        Object.assign(row, patch);
+        return row;
+      },
+      findPaymentByProviderRef: async (prov, ref) =>
+        this.duePayments.find((x) => x.provider === prov && x.providerRef === ref) ?? null,
+      findPendingPayment: async (p) =>
+        this.duePayments.find((x) => x.proId === p && x.status === "pending") ?? null,
     };
   }
   promoRepo(): I.IPromoRepository {

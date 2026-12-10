@@ -6,10 +6,13 @@ import type {
 import type { Clock } from "../core/clock";
 import type { Logger } from "../core/logger";
 import type { PaymentService } from "./PaymentService";
+import type { DueService } from "./DueService";
 
 /**
- * COMPLETED → PAID: writes the pro's earnings to the ledger. For cash jobs the pro already holds the customer's money,
- * so an adjustment deducts it; the balance then shows what the pro owes or is owed.
+ * COMPLETED → PAID: writes the pro's earnings to the ledger.
+ * Online jobs: the earnings go into the wallet, and any cash due is taken out of them first.
+ * Cash jobs: the pro already holds the money, so the earnings are recorded as `cash` (history and charts only,
+ * never the wallet) and BLUFORCE's share (platform fee + service fee) becomes the pro's cash due.
  */
 export class SettlementService {
   constructor(
@@ -19,6 +22,7 @@ export class SettlementService {
     private readonly payments: PaymentService,
     private readonly clock: Clock,
     private readonly log: Logger,
+    private readonly due?: DueService,
   ) {}
 
   async settle(
@@ -30,6 +34,7 @@ export class SettlementService {
     if (await this.ledger.hasEntryForBooking(b.id, "job")) return; // idempotent
     const now = this.clock.now().toISOString();
     const earnings = opts.earningsOverrideCents ?? b.proEarningsCents;
+    const cash = b.paymentMethod === "cash";
     await this.ledger.add({
       proId: b.proId,
       bookingId: b.id,
@@ -38,18 +43,13 @@ export class SettlementService {
       amountCents: earnings,
       availableAt: now,
       note: opts.note ?? `Job ${b.code}`,
+      cash,
     });
-    if (b.paymentMethod === "cash") {
-      await this.ledger.add({
-        proId: b.proId,
-        bookingId: b.id,
-        payoutId: null,
-        kind: "adjustment",
-        amountCents: -b.totalCents,
-        availableAt: now,
-        note: `Cash collected · ${b.code}`,
-      });
+    if (cash) {
       await this.payments.markCashCollected(b.id);
+      await this.due?.recordCashJob(b, earnings);
+    } else {
+      await this.due?.applyOffset(b.proId, earnings, b.id);
     }
     await this.pros.incrementStats(b.proId, { completedJobs: 1 });
     const paid = await this.bookings.transition(
@@ -75,5 +75,6 @@ export class SettlementService {
       availableAt: this.clock.now().toISOString(),
       note: `Tip · ${b.code}`,
     });
+    await this.due?.applyOffset(b.proId, amountCents, bookingId);
   }
 }

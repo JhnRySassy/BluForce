@@ -1,0 +1,1555 @@
+diff --git a/CASH-DUE-UPDATE.md b/CASH-DUE-UPDATE.md
+new file mode 100644
+index 0000000..5cc0230
+--- /dev/null
++++ b/CASH-DUE-UPDATE.md
+@@ -0,0 +1,98 @@
++# BLUFORCE — Cash due update (Pro earnings)
++
++Cash jobs no longer touch the pro's wallet. The wallet ("Available to cash out") holds **online payments only**
++(GCash, card, wallet, bank). What a pro keeps in cash that belongs to BLUFORCE becomes a separate **Due to BLUFORCE**.
++
++## How it works
++
++| | Online job | Cash job |
++|---|---|---|
++| Customer pays | Through the app | Cash to the pro |
++| Pro's earnings (job price − 15% platform fee) | Go into the wallet | Recorded as "Kept in cash" (history and charts only) |
++| BLUFORCE's share (platform fee + service fee) | Already with BLUFORCE | Added to the pro's **due** |
++
++Example (₱350 job, ₱199 service fee): the customer pays ₱549 cash, the pro keeps ₱297.50, and ₱251.50 is added to the due.
++
++**Paying the due**
++
++1. **Automatic:** the next online earnings or tips pay the due first; the rest goes into the wallet.
++2. **Pay now:** the pro taps **Pay now with GCash** on the Earnings tab.
++
++**Limit:** when the due reaches **₱1,500** (`dueLimitCents`) or the oldest unpaid cash job is over **7 days** old
++(`dueMaxDays`), the pro gets **online jobs only** until the due is paid. They get a push + SMS when this happens.
++Both values can be changed in the admin under **Settings & team**.
++
++**Promos on cash jobs:** if a BLUFORCE promo or credits make the cash lower than the pro's earnings, BLUFORCE pays the
++difference into the pro's wallet.
++
++## 1. Copy the files
++
++Unzip `bluforce-cash-due.zip` at the **root of the repo** (the folder that has `apps/`, `packages/`, `supabase/`) and
++allow it to replace files. Or, from the repo root:
++
++```bash
++git apply bluforce-cash-due.patch
++```
++
++## 2. Back up the database (if it has real data)
++
++The migration also converts cash jobs settled under the old rule: their earnings become "cash", BLUFORCE's share moves
++to the due, and the old **"Cash collected · BF-…"** wallet entries are **deleted**. Take a backup first if you need them.
++
++## 3. Run the new migration
++
++```bash
++npx supabase db push --remote
++```
++
++This applies `supabase/migrations/20261211000001_cash_due.sql`:
++
++- `earnings_ledger.cash` column, and `pro_balance()` now ignores cash rows
++- new tables `pro_due_ledger` and `due_payments`
++- settings `dueLimitCents = 150000` and `dueMaxDays = 7`
++
++## 4. Rebuild shared and restart
++
++```bash
++npm run build:shared
++npm run dev:api
++npm run dev:mobile
++```
++
++No new environment variables. "Pay now" uses the same payment setup as bookings: with `PAYMENTS_PROVIDER=mock` it is
++marked paid at once; with `paymongo` it opens the PayMongo checkout and the existing webhook confirms it.
++
++## 5. Check it
++
++```bash
++npm run typecheck
++npm test
++```
++
++Then, with a Pro account:
++
++1. Finish a **cash** job → Earnings shows the job as "Kept in cash", the wallet doesn't change, and the **Due to BLUFORCE** card appears.
++2. Open the job → the **Cash payment** card shows Cash you collected / Yours to keep / Owed to BLUFORCE.
++3. Finish an **online** job → the due goes down first ("Paid toward cash due"), the rest goes into the wallet.
++4. Tap **Pay now with GCash** → the due goes to ₱0.
++5. Push the due past ₱1,500 → new cash bookings skip this pro; online bookings still reach them.
++
++## What changed
++
++- **Database:** `supabase/migrations/20261211000001_cash_due.sql`, `supabase/seed.sql`
++- **Shared:** `DueDTO`, cash fields on `EarningsDTO` / `JobEarningsDTO`, `dueLimitCents` / `dueMaxDays` settings
++- **API:**
++  - new `DueService` and `SupabaseDueRepository`
++  - `SettlementService` records cash jobs as cash + due, and takes the due from online earnings and tips
++  - `MatchingService` skips paused pros for cash bookings
++  - `PaymentService` passes due payments from the webhook to `DueService`
++  - new endpoints `GET /pro/due` and `POST /pro/due/pay`; `GET /pro/earnings` now includes `due`
++  - notifications `cash_due_paused` and `cash_due_paid`
++  - tests in `apps/api/test/due.test.ts`
++- **Mobile:** Due card on the Pro Earnings tab, Cash payment card on Job earnings, exact centavos (`pesoExact`)
++- **Admin:** "Cash due limit" and "Days to pay cash due" in Settings
++
++## Not in this update yet
++
++- A "cash jobs paused" banner on the Pro Home screen (the pro gets a push + SMS for now)
++- Showing each pro's due in the admin
+diff --git a/apps/admin/src/lib/types.ts b/apps/admin/src/lib/types.ts
+index 5bbc688..651f4ab 100644
+--- a/apps/admin/src/lib/types.ts
++++ b/apps/admin/src/lib/types.ts
+@@ -198,6 +198,8 @@ export type Settings = Record<
+   | "lateCancelWindowMinutes"
+   | "noShowWaitMinutes"
+   | "autoConfirmHours"
+-  | "minCashOutCents",
++  | "minCashOutCents"
++  | "dueLimitCents"
++  | "dueMaxDays",
+   number
+ >;
+diff --git a/apps/admin/src/pages/Settings.tsx b/apps/admin/src/pages/Settings.tsx
+index dc5d682..4fd9380 100644
+--- a/apps/admin/src/pages/Settings.tsx
++++ b/apps/admin/src/pages/Settings.tsx
+@@ -37,6 +37,8 @@ const FIELDS: {
+   { key: "noShowWaitMinutes", label: "No-show wait", unit: "min" },
+   { key: "autoConfirmHours", label: "Auto-confirm after", unit: "hrs" },
+   { key: "minCashOutCents", label: "Minimum cash-out", unit: "₱", scale: 100 },
++  { key: "dueLimitCents", label: "Cash due limit", unit: "₱", scale: 100 },
++  { key: "dueMaxDays", label: "Days to pay cash due", unit: "days" },
+ ];
+ 
+ export function SettingsPage() {
+diff --git a/apps/api/src/container.ts b/apps/api/src/container.ts
+index 8dd16fd..de4a7f3 100644
+--- a/apps/api/src/container.ts
++++ b/apps/api/src/container.ts
+@@ -25,6 +25,7 @@ import {
+   SupabaseOfferRepository,
+ } from "./repositories/BookingRepository";
+ import {
++  SupabaseDueRepository,
+   SupabaseLedgerRepository,
+   SupabasePaymentRepository,
+   SupabasePromoRepository,
+@@ -80,6 +81,7 @@ import { DisputeService } from "./services/DisputeService";
+ import { ProOnboardingService } from "./services/ProOnboardingService";
+ import { ProAccountService } from "./services/ProAccountService";
+ import { EarningsService } from "./services/EarningsService";
++import { DueService } from "./services/DueService";
+ import { AdminOverviewService } from "./services/admin/AdminOverviewService";
+ import { AdminBookingService } from "./services/admin/AdminBookingService";
+ import { AdminVerificationService } from "./services/admin/AdminVerificationService";
+@@ -129,6 +131,7 @@ export class Container {
+   readonly onboarding: ProOnboardingService;
+   readonly proAccount: ProAccountService;
+   readonly earnings: EarningsService;
++  readonly due: DueService;
+   readonly admin;
+   /** Customer & pro account screens (I3–I14, H7, P7m, P7i). */
+   readonly account;
+@@ -164,6 +167,7 @@ export class Container {
+       messages: new SupabaseMessageRepository(this.db),
+       payments: new SupabasePaymentRepository(this.db),
+       ledger: new SupabaseLedgerRepository(this.db),
++      due: new SupabaseDueRepository(this.db),
+       promos: new SupabasePromoRepository(this.db),
+       disputes: new SupabaseDisputeRepository(this.db),
+       reviews: new SupabaseReviewRepository(this.db),
+@@ -237,16 +241,30 @@ export class Container {
+       new PricingCalculator(),
+       this.clock,
+     );
++    const paymentRegistry = new PaymentProviderRegistry(paymentProviders);
+     this.payments = new PaymentService(
+       repos.payments,
+       repos.bookings,
+       repos.profiles,
+-      new PaymentProviderRegistry(paymentProviders),
++      paymentRegistry,
+       this.events,
+       this.notifications,
+       { success: env.PAYMENT_SUCCESS_URL, cancel: env.PAYMENT_CANCEL_URL },
+       log,
+     );
++    this.due = new DueService(
++      repos.due,
++      repos.ledger,
++      this.settings,
++      paymentRegistry,
++      this.notifications,
++      this.clock,
++      log,
++      { success: env.PAYMENT_SUCCESS_URL, cancel: env.PAYMENT_CANCEL_URL },
++    );
++    this.payments.onOtherPayments((provider, event) =>
++      this.due.handleGatewayEvent(provider, event),
++    );
+     this.matching = new MatchingService(
+       repos.bookings,
+       repos.offers,
+@@ -258,6 +276,7 @@ export class Container {
+       this.events,
+       this.clock,
+       log,
++      this.due,
+     );
+     const presenter = new BookingPresenter(
+       repos.bookings,
+@@ -296,6 +315,7 @@ export class Container {
+       this.payments,
+       this.clock,
+       log,
++      this.due,
+     );
+     this.jobs = new JobService(
+       repos.bookings,
+@@ -367,6 +387,7 @@ export class Container {
+       repos.bookings,
+       repos.catalog,
+       repos.profiles,
++      this.due,
+     );
+     this.account = {
+       preferences: new PreferenceService(repos.profiles, this.notifications),
+diff --git a/apps/api/src/domain/records.ts b/apps/api/src/domain/records.ts
+index 58311c9..10ff617 100644
+--- a/apps/api/src/domain/records.ts
++++ b/apps/api/src/domain/records.ts
+@@ -298,6 +298,33 @@ export interface LedgerEntry {
+   amountCents: number;
+   availableAt: string;
+   note: string | null;
++  /** Earnings the pro already holds in cash: shown in history and charts, never in the cash-out wallet. */
++  cash?: boolean;
++  createdAt: string;
++}
++/** What a pro owes BLUFORCE from cash jobs. Sum of amountCents; positive = the pro owes. Rows are never updated. */
++export interface DueEntry {
++  id: number;
++  proId: string;
++  bookingId: string | null;
++  duePaymentId: string | null;
++  /** cash_job: +platform share kept in cash · offset: −taken from online earnings · payment: −paid by the pro · adjustment: admin fix */
++  kind: "cash_job" | "offset" | "payment" | "adjustment";
++  amountCents: number;
++  note: string | null;
++  createdAt: string;
++}
++/** A pro paying their cash due through the payment gateway (GCash / bank). */
++export interface DuePayment {
++  id: string;
++  proId: string;
++  amountCents: number;
++  method: string;
++  provider: string;
++  providerRef: string | null;
++  providerPaymentId: string | null;
++  checkoutUrl: string | null;
++  status: "pending" | "paid" | "failed";
+   createdAt: string;
+ }
+ export interface Payout {
+diff --git a/apps/api/src/http/routes/pro.ts b/apps/api/src/http/routes/pro.ts
+index 6e7f0bd..f028f32 100644
+--- a/apps/api/src/http/routes/pro.ts
++++ b/apps/api/src/http/routes/pro.ts
+@@ -47,6 +47,14 @@ export function proRoutes(c: Container): Router {
+   r.get("/earnings", async (req, res) => { res.json(await c.earnings.summary(uid(req))); });
+   r.get("/earnings/jobs/:bookingId", async (req, res) => { res.json(await c.earnings.jobEarnings(uid(req), param(req, "bookingId"))); });
+   r.get("/earnings/history", async (req, res) => { const q = parse(Pagination, req.query); res.json(await c.earnings.history(uid(req), q.page, q.pageSize)); });
++  // cash due (what the pro owes BLUFORCE from cash jobs)
++  r.get("/due", async (req, res) => { res.json(await c.due.summary(uid(req))); });
++  r.post("/due/pay", async (req, res) => {
++    const m = (req.body as { method?: unknown } | undefined)?.method;
++    const method = m === "card" || m === "paymaya" ? m : "gcash";
++    const out = await c.due.startPayment(uid(req), method);
++    res.status(201).json({ checkoutUrl: out.checkoutUrl, status: out.payment.status, amountCents: out.payment.amountCents });
++  });
+   r.post("/payouts", async (req, res) => { res.status(201).json(await c.earnings.cashOut(uid(req), parse(CashOutInput, req.body).amountCents)); });
+   r.get("/payouts", async (req, res) => { const q = parse(Pagination, req.query); res.json(await c.earnings.listPayouts(uid(req), q.page, q.pageSize)); });
+ 
+diff --git a/apps/api/src/providers/notifications/templates.ts b/apps/api/src/providers/notifications/templates.ts
+index e2ca99b..1a9f41a 100644
+--- a/apps/api/src/providers/notifications/templates.ts
++++ b/apps/api/src/providers/notifications/templates.ts
+@@ -125,6 +125,18 @@ export const TEMPLATES = {
+     screen: "pro/payouts",
+     channels: ["push"],
+   }),
++  cash_due_paused: (v: Vars) => ({
++    title: "Cash jobs paused",
++    body: `You owe BLUFORCE ${formatPHP(Number(v.amount))} from cash jobs. You'll get online jobs only until it's paid. Pay it now in Earnings, or it comes out of your next online earnings.`,
++    screen: "pro/earnings",
++    channels: ["push", "sms"],
++  }),
++  cash_due_paid: (v: Vars) => ({
++    title: "Cash due paid",
++    body: `We received your ${formatPHP(Number(v.amount))} payment. Thanks!`,
++    screen: "pro/earnings",
++    channels: ["push"],
++  }),
+   dispute_update: (v: Vars) => ({
+     title: "Update on your case",
+     body: String(v.note ?? "Your case was resolved."),
+diff --git a/apps/api/src/repositories/MoneyRepository.ts b/apps/api/src/repositories/MoneyRepository.ts
+index 31e6d68..e410206 100644
+--- a/apps/api/src/repositories/MoneyRepository.ts
++++ b/apps/api/src/repositories/MoneyRepository.ts
+@@ -1,10 +1,13 @@
+ import type {
++  IDueRepository,
+   ILedgerRepository,
+   IPaymentRepository,
+   IPromoRepository,
+ } from "./interfaces";
+ import type {
+   Credit,
++  DueEntry,
++  DuePayment,
+   LedgerEntry,
+   PageQuery,
+   Payment,
+@@ -466,3 +469,89 @@ export class SupabasePromoRepository
+     );
+   }
+ }
++
++export class SupabaseDueRepository
++  extends SupabaseRepository
++  implements IDueRepository
++{
++  async add(e: Omit<DueEntry, "id" | "createdAt">) {
++    return toCamel<DueEntry>(
++      this.unwrap(
++        await this.db.from("pro_due_ledger").insert(toSnake(e)).select("*").single(),
++        "writing cash due",
++      ),
++    );
++  }
++  async list(proId: string) {
++    return this.many<DueEntry>(
++      this.unwrap(
++        await this.db
++          .from("pro_due_ledger")
++          .select("*")
++          .eq("pro_id", proId)
++          .order("created_at")
++          .order("id"),
++        "listing cash due",
++      ),
++    );
++  }
++  async hasCashJobEntry(bookingId: string) {
++    const res = await this.db
++      .from("pro_due_ledger")
++      .select("id", { count: "exact", head: true })
++      .eq("booking_id", bookingId)
++      .eq("kind", "cash_job");
++    this.unwrap(res, "checking cash due");
++    return (res.count ?? 0) > 0;
++  }
++  async createPayment(p: Omit<DuePayment, "id" | "createdAt">) {
++    return toCamel<DuePayment>(
++      this.unwrap(
++        await this.db.from("due_payments").insert(toSnake(p)).select("*").single(),
++        "creating due payment",
++      ),
++    );
++  }
++  async updatePayment(
++    id: string,
++    patch: Partial<Pick<DuePayment, "status" | "providerRef" | "providerPaymentId" | "checkoutUrl">>,
++  ) {
++    return toCamel<DuePayment>(
++      this.unwrap(
++        await this.db
++          .from("due_payments")
++          .update(toSnake(patch))
++          .eq("id", id)
++          .select("*")
++          .single(),
++        "updating due payment",
++      ),
++    );
++  }
++  async findPaymentByProviderRef(provider: string, providerRef: string) {
++    const row = this.maybe(
++      await this.db
++        .from("due_payments")
++        .select("*")
++        .eq("provider", provider)
++        .eq("provider_ref", providerRef)
++        .maybeSingle(),
++      "finding due payment",
++    );
++    return row ? toCamel<DuePayment>(row) : null;
++  }
++  async findPendingPayment(proId: string) {
++    const row = this.maybe(
++      await this.db
++        .from("due_payments")
++        .select("*")
++        .eq("pro_id", proId)
++        .eq("status", "pending")
++        .order("created_at", { ascending: false })
++        .limit(1)
++        .maybeSingle(),
++      "finding due payment",
++    );
++    return row ? toCamel<DuePayment>(row) : null;
++  }
++}
+diff --git a/apps/api/src/repositories/interfaces.ts b/apps/api/src/repositories/interfaces.ts
+index 4e113cf..588c088 100644
+--- a/apps/api/src/repositories/interfaces.ts
++++ b/apps/api/src/repositories/interfaces.ts
+@@ -328,6 +328,21 @@ export interface ILedgerRepository {
+   listForBooking(proId: string, bookingId: string): Promise<R.LedgerEntry[]>;
+ }
+ 
++/** Cash due owed by pros (pro_due_ledger) and their payments of it (due_payments). */
++export interface IDueRepository {
++  add(e: Omit<R.DueEntry, "id" | "createdAt">): Promise<R.DueEntry>;
++  /** All entries of one pro, oldest first. */
++  list(proId: string): Promise<R.DueEntry[]>;
++  hasCashJobEntry(bookingId: string): Promise<boolean>;
++  createPayment(p: Omit<R.DuePayment, "id" | "createdAt">): Promise<R.DuePayment>;
++  updatePayment(
++    id: string,
++    patch: Partial<Pick<R.DuePayment, "status" | "providerRef" | "providerPaymentId" | "checkoutUrl">>,
++  ): Promise<R.DuePayment>;
++  findPaymentByProviderRef(provider: string, providerRef: string): Promise<R.DuePayment | null>;
++  findPendingPayment(proId: string): Promise<R.DuePayment | null>;
++}
++
+ export interface IPromoRepository {
+   findByCode(code: string): Promise<R.Promo | null>;
+   findById(id: string): Promise<R.Promo | null>;
+diff --git a/apps/api/src/services/DueService.ts b/apps/api/src/services/DueService.ts
+new file mode 100644
+index 0000000..e24adfc
+--- /dev/null
++++ b/apps/api/src/services/DueService.ts
+@@ -0,0 +1,256 @@
++import type { DueDTO } from "@bluforce/shared";
++import type { IDueRepository, ILedgerRepository } from "../repositories/interfaces";
++import type { PaymentProviderRegistry } from "../providers/payments/PaymentProvider";
++import type { Booking, DueEntry, DuePayment } from "../domain/records";
++import type { Clock } from "../core/clock";
++import type { Logger } from "../core/logger";
++import { BusinessRuleError } from "../core/errors";
++import type { NotificationService } from "./NotificationService";
++import type { SettingsService } from "./SettingsService";
++
++const DAY = 86_400_000;
++
++export interface DueState {
++  dueCents: number;
++  dueSince: Date | null;
++  payBy: Date | null;
++  cashPaused: boolean;
++  pausedReason: "limit" | "overdue" | null;
++}
++
++/**
++ * Cash jobs (owner's rules, Dec 2026):
++ * - The wallet holds online earnings only. A cash job's earnings are recorded as `cash` and never enter the wallet.
++ * - What the pro keeps in cash that belongs to BLUFORCE (platform fee + service fee) becomes the pro's due.
++ * - The due is paid by deduction from the next online earnings, or by the pro with GCash / bank ("Pay now").
++ * - When the due reaches `dueLimitCents` or stays unpaid past `dueMaxDays`, the pro gets online jobs only.
++ */
++export class DueService {
++  constructor(
++    private readonly due: IDueRepository,
++    private readonly ledger: ILedgerRepository,
++    private readonly settings: SettingsService,
++    private readonly providers: PaymentProviderRegistry,
++    private readonly notifications: NotificationService,
++    private readonly clock: Clock,
++    private readonly log: Logger,
++    private readonly urls: { success: string; cancel: string } = { success: "", cancel: "" },
++  ) {}
++
++  /** Settles the money side of a completed cash job. Idempotent per booking. */
++  async recordCashJob(b: Booking, earnedCents = b.proEarningsCents): Promise<void> {
++    if (!b.proId || (await this.due.hasCashJobEntry(b.id))) return;
++    // What the customer handed over minus what the pro earned. Usually platform fee + service fee.
++    // It is negative only when a BLUFORCE-funded promo or credits cut the cash below the pro's earnings.
++    const share = b.totalCents - earnedCents;
++    const before = await this.state(b.proId);
++    await this.due.add({
++      proId: b.proId,
++      bookingId: b.id,
++      duePaymentId: null,
++      kind: "cash_job",
++      amountCents: Math.max(0, share),
++      note: `Cash job ${b.code}`,
++    });
++    if (share < 0) {
++      // BLUFORCE owes the pro the promo it funded: pay it into the wallet like online earnings.
++      await this.ledger.add({
++        proId: b.proId,
++        bookingId: b.id,
++        payoutId: null,
++        kind: "adjustment",
++        amountCents: -share,
++        availableAt: this.clock.now().toISOString(),
++        note: `Promo covered by BLUFORCE · ${b.code}`,
++      });
++      await this.applyOffset(b.proId, -share, b.id);
++    }
++    const after = await this.state(b.proId);
++    if (after.cashPaused && !before.cashPaused)
++      await this.notifications.notify(b.proId, "cash_due_paused", { amount: after.dueCents });
++  }
++
++  /** Called after online money lands in the wallet: the cash due is taken out of it first. */
++  async applyOffset(proId: string, earnedCents: number, bookingId: string | null): Promise<number> {
++    if (earnedCents <= 0) return 0;
++    const { dueCents } = await this.state(proId);
++    const take = Math.min(dueCents, earnedCents);
++    if (take <= 0) return 0;
++    await this.ledger.add({
++      proId,
++      bookingId,
++      payoutId: null,
++      kind: "adjustment",
++      amountCents: -take,
++      availableAt: this.clock.now().toISOString(),
++      note: "Paid toward cash due",
++    });
++    await this.due.add({
++      proId,
++      bookingId,
++      duePaymentId: null,
++      kind: "offset",
++      amountCents: -take,
++      note: "From online earnings",
++    });
++    return take;
++  }
++
++  async isCashPaused(proId: string): Promise<boolean> {
++    return (await this.state(proId)).cashPaused;
++  }
++
++  async state(proId: string): Promise<DueState> {
++    return this.compute(await this.due.list(proId));
++  }
++
++  async summary(proId: string): Promise<DueDTO> {
++    const [entries, pending, s] = await Promise.all([
++      this.due.list(proId),
++      this.due.findPendingPayment(proId),
++      this.settings.get(),
++    ]);
++    const st = await this.compute(entries, s);
++    const title = (e: DueEntry) =>
++      e.kind === "cash_job"
++        ? e.note ?? "Cash job"
++        : e.kind === "offset"
++          ? "Taken from online earnings"
++          : e.kind === "payment"
++            ? "You paid"
++            : e.note ?? "Adjustment";
++    return {
++      dueCents: st.dueCents,
++      limitCents: s.dueLimitCents,
++      maxDays: s.dueMaxDays,
++      dueSince: st.dueSince?.toISOString() ?? null,
++      payBy: st.payBy?.toISOString() ?? null,
++      cashPaused: st.cashPaused,
++      pausedReason: st.pausedReason,
++      pendingPayment: pending
++        ? { id: pending.id, amountCents: pending.amountCents, checkoutUrl: pending.checkoutUrl }
++        : null,
++      recent: entries
++        .filter((e) => e.amountCents !== 0)
++        .slice(-10)
++        .reverse()
++        .map((e) => ({
++          id: String(e.id),
++          kind: e.kind,
++          title: title(e),
++          amountCents: e.amountCents,
++          at: e.createdAt,
++          bookingId: e.bookingId,
++        })),
++    };
++  }
++
++  /** "Pay now": opens a GCash / bank checkout for the whole due. */
++  async startPayment(
++    proId: string,
++    method: "gcash" | "card" | "paymaya" = "gcash",
++  ): Promise<{ payment: DuePayment; checkoutUrl: string | null }> {
++    const { dueCents } = await this.state(proId);
++    if (dueCents <= 0) throw new BusinessRuleError("nothing_due", "You don’t owe anything right now.");
++    const pending = await this.due.findPendingPayment(proId);
++    if (pending && pending.amountCents === dueCents && pending.checkoutUrl)
++      return { payment: pending, checkoutUrl: pending.checkoutUrl };
++    if (pending) await this.due.updatePayment(pending.id, { status: "failed" });
++    const provider = this.providers.forMethod(method);
++    let payment = await this.due.createPayment({
++      proId,
++      amountCents: dueCents,
++      method,
++      provider: provider.name,
++      providerRef: null,
++      providerPaymentId: null,
++      checkoutUrl: null,
++      status: "pending",
++    });
++    const res = await provider.createCheckout({
++      paymentId: payment.id,
++      bookingCode: "CASH-DUE",
++      amountCents: dueCents,
++      method,
++      description: "BLUFORCE cash due",
++      customer: { name: null, email: null, phone: null },
++      successUrl: this.urls.success,
++      cancelUrl: this.urls.cancel,
++    });
++    payment = await this.due.updatePayment(payment.id, {
++      providerRef: res.providerRef,
++      checkoutUrl: res.checkoutUrl,
++      providerPaymentId: res.providerPaymentId ?? null,
++    });
++    if (res.status === "paid") {
++      await this.markPaid(payment, res.providerPaymentId ?? null);
++      return { payment: { ...payment, status: "paid" }, checkoutUrl: null };
++    }
++    return { payment, checkoutUrl: res.checkoutUrl };
++  }
++
++  /** Gateway webhook for a due payment. Returns false when the reference isn't a due payment. */
++  async handleGatewayEvent(
++    provider: string,
++    event: { type: "payment.paid"; providerRef: string; providerPaymentId: string | null } | { type: "payment.failed"; providerRef: string },
++  ): Promise<boolean> {
++    const p = await this.due.findPaymentByProviderRef(provider, event.providerRef);
++    if (!p) return false;
++    if (event.type === "payment.paid") await this.markPaid(p, event.providerPaymentId);
++    else if (p.status === "pending") await this.due.updatePayment(p.id, { status: "failed" });
++    return true;
++  }
++
++  private async markPaid(p: DuePayment, providerPaymentId: string | null): Promise<void> {
++    if (p.status === "paid") return;
++    await this.due.updatePayment(p.id, { status: "paid", providerPaymentId });
++    await this.due.add({
++      proId: p.proId,
++      bookingId: null,
++      duePaymentId: p.id,
++      kind: "payment",
++      amountCents: -p.amountCents,
++      note: `Paid with ${p.method === "gcash" ? "GCash" : p.method}`,
++    });
++    await this.notifications.notify(p.proId, "cash_due_paid", { amount: p.amountCents });
++    this.log.info({ proId: p.proId, amountCents: p.amountCents }, "cash due paid");
++  }
++
++  /** Running due, and the date of the oldest cash job still unpaid (first in, first out). */
++  private async compute(entries: DueEntry[], s?: { dueLimitCents: number; dueMaxDays: number }): Promise<DueState> {
++    const rules = s ?? (await this.settings.get());
++    const open: { cents: number; at: Date }[] = [];
++    let credit = 0;
++    for (const e of entries) {
++      if (e.amountCents > 0) {
++        let cents = e.amountCents;
++        const use = Math.min(credit, cents);
++        credit -= use;
++        cents -= use;
++        if (cents > 0) open.push({ cents, at: new Date(e.createdAt) });
++      } else {
++        let pay = -e.amountCents;
++        while (pay > 0 && open.length) {
++          const first = open[0]!;
++          const use = Math.min(pay, first.cents);
++          first.cents -= use;
++          pay -= use;
++          if (first.cents === 0) open.shift();
++        }
++        credit += pay;
++      }
++    }
++    const dueCents = open.reduce((t, o) => t + o.cents, 0);
++    const dueSince = open[0]?.at ?? null;
++    const payBy = dueSince ? new Date(dueSince.getTime() + rules.dueMaxDays * DAY) : null;
++    const overLimit = dueCents > 0 && dueCents >= rules.dueLimitCents;
++    const overdue = !!payBy && this.clock.now() > payBy;
++    return {
++      dueCents,
++      dueSince,
++      payBy,
++      cashPaused: overLimit || overdue,
++      pausedReason: overLimit ? "limit" : overdue ? "overdue" : null,
++    };
++  }
++}
+diff --git a/apps/api/src/services/EarningsService.ts b/apps/api/src/services/EarningsService.ts
+index 2b56f04..64e668d 100644
+--- a/apps/api/src/services/EarningsService.ts
++++ b/apps/api/src/services/EarningsService.ts
+@@ -15,6 +15,7 @@ import type { NotificationService } from "./NotificationService";
+ import type { SettingsService } from "./SettingsService";
+ import type { AuditService } from "./AuditService";
+ import type { PayoutProvider } from "../providers/payouts/PayoutProvider";
++import type { DueService } from "./DueService";
+ 
+ /** Pro earnings (P6), cash out (P6b) and payout approval by finance (W7). */
+ export class EarningsService {
+@@ -31,6 +32,7 @@ export class EarningsService {
+     private readonly bookings?: IBookingRepository,
+     private readonly catalog?: ICatalogRepository,
+     private readonly profiles?: IProfileRepository,
++    private readonly due?: DueService,
+   ) {}
+ 
+   async summary(proId: string): Promise<EarningsDTO> {
+@@ -50,10 +52,11 @@ export class EarningsService {
+     monthStart.setDate(1);
+     const prevMonth = new Date(monthStart);
+     prevMonth.setMonth(prevMonth.getMonth() - 1);
+-    const [since, account, settings] = await Promise.all([
++    const [since, account, settings, due] = await Promise.all([
+       this.ledger.listSince(proId, prevMonth),
+       this.pros.findPayoutAccount(proId),
+       this.settings.get(),
++      this.due?.summary(proId),
+     ]);
+     const earn = since.filter((e) =>
+       (kinds as readonly string[]).includes(e.kind),
+@@ -153,7 +156,10 @@ export class EarningsService {
+         return { title: `Extra work${cust ? ` · ${cust}` : ""}`, svc };
+       if (e.kind === "adjustment")
+         return { title: e.note ?? "Adjustment", svc };
+-      return { title: `${svc}${cust ? ` · ${cust}` : ""}`, svc };
++      return {
++        title: `${svc}${cust ? ` · ${cust}` : ""}${e.cash ? " · Cash" : ""}`,
++        svc,
++      };
+     };
+     return {
+       availableCents: bal.availableCents,
+@@ -180,7 +186,9 @@ export class EarningsService {
+           amountCents: e.amountCents,
+           at: e.createdAt,
+           bookingId: e.bookingId,
++          cash: !!e.cash,
+         })),
++      ...(due ? { due } : {}),
+       payoutMethod: account
+         ? {
+             type: account.type,
+@@ -212,6 +220,11 @@ export class EarningsService {
+     const tip = entries
+       .filter((e) => e.kind === "tip")
+       .reduce((t, e) => t + e.amountCents, 0);
++    const paid = entries.some((e) => e.kind === "job");
++    const cash = b.paymentMethod === "cash";
++    const earned = entries
++      .filter((e) => e.kind === "job")
++      .reduce((t, e) => t + e.amountCents, 0);
+     return {
+       bookingId,
+       code: b.code,
+@@ -233,9 +246,21 @@ export class EarningsService {
+       platformFeeCents: b.platformFeeCents,
+       platformFeeBps: s.platformFeeBps,
+       tipCents: tip,
+-      earnedCents: b.proEarningsCents,
+-      status: entries.length
+-        ? "Paid to your balance"
++      earnedCents: paid ? earned : b.proEarningsCents,
++      paid,
++      paymentMethod: b.paymentMethod,
++      // Cash: the pro holds the customer's cash; what isn't theirs goes back to BLUFORCE as cash due.
++      cash: cash
++        ? {
++            collectedCents: b.totalCents,
++            serviceFeeCents: b.serviceFeeCents,
++            remitCents: Math.max(0, b.totalCents - (paid ? earned : b.proEarningsCents)),
++          }
++        : null,
++      status: paid
++        ? cash
++          ? "Kept in cash"
++          : "Paid to your balance"
+         : b.status === "AWAITING_CONFIRMATION"
+           ? "Waiting for customer confirmation"
+           : "Pending",
+diff --git a/apps/api/src/services/MatchingService.ts b/apps/api/src/services/MatchingService.ts
+index 428efba..054813e 100644
+--- a/apps/api/src/services/MatchingService.ts
++++ b/apps/api/src/services/MatchingService.ts
+@@ -17,6 +17,7 @@ import {
+ import type { Booking, Offer } from "../domain/records";
+ import type { NotificationService } from "./NotificationService";
+ import type { SettingsService } from "./SettingsService";
++import type { DueService } from "./DueService";
+ 
+ /**
+  * Sends a booking to one pro at a time (P3, 60-second window). On decline or timeout it moves to the next best pro;
+@@ -34,6 +35,7 @@ export class MatchingService {
+     private readonly events: EventBus,
+     private readonly clock: Clock,
+     private readonly log: Logger,
++    private readonly due?: DueService,
+   ) {}
+ 
+   /** Called once payment succeeds (or for cash) to move REQUESTED → MATCHING. */
+@@ -59,7 +61,15 @@ export class MatchingService {
+ 
+     let candidate: { proId: string; distanceKm: number | null } | null = null;
+     const tried = previous.map((o) => o.proId);
+-    if (booking.requestedProId && !tried.includes(booking.requestedProId)) {
++    // Pros whose cash due is over the limit or overdue get online jobs only.
++    const cash = booking.paymentMethod === "cash" && !!this.due;
++    const canTake = async (proId: string) =>
++      !cash || !(await this.due!.isCashPaused(proId));
++    if (
++      booking.requestedProId &&
++      !tried.includes(booking.requestedProId) &&
++      (await canTake(booking.requestedProId))
++    ) {
+       candidate = { proId: booking.requestedProId, distanceKm: null };
+     } else {
+       const found = await this.pros.findCandidates({
+@@ -67,11 +77,15 @@ export class MatchingService {
+         lat: booking.lat,
+         lng: booking.lng,
+         radiusKm: s.matchingRadiusKm,
+-        exclude: tried,
+-        limit: 1,
++        exclude: booking.requestedProId ? [...tried, booking.requestedProId] : tried,
++        limit: cash ? 10 : 1,
+       });
+-      if (found[0])
+-        candidate = { proId: found[0].proId, distanceKm: found[0].distanceKm };
++      for (const f of found) {
++        if (await canTake(f.proId)) {
++          candidate = { proId: f.proId, distanceKm: f.distanceKm };
++          break;
++        }
++      }
+     }
+     if (!candidate) return this.expire(booking, "No pros available nearby");
+ 
+diff --git a/apps/api/src/services/PaymentService.ts b/apps/api/src/services/PaymentService.ts
+index 9220e5d..fa3cd28 100644
+--- a/apps/api/src/services/PaymentService.ts
++++ b/apps/api/src/services/PaymentService.ts
+@@ -24,6 +24,19 @@ export class PaymentService {
+     private readonly log: Logger,
+   ) {}
+ 
++  /** Gateway events for payments that aren't booking payments (a pro paying their cash due). */
++  private otherHandler:
++    | ((
++        provider: string,
++        event:
++          | { type: "payment.paid"; providerRef: string; providerPaymentId: string | null }
++          | { type: "payment.failed"; providerRef: string },
++      ) => Promise<boolean>)
++    | null = null;
++  onOtherPayments(h: NonNullable<PaymentService["otherHandler"]>): void {
++    this.otherHandler = h;
++  }
++
+   /** Creates a payment for a booking and returns the checkout link (null for cash or instant mock payments). */
+   async charge(
+     booking: Booking,
+@@ -106,6 +119,8 @@ export class PaymentService {
+       event.providerRef,
+     );
+     if (!payment) {
++      if (this.otherHandler && (await this.otherHandler(providerName, event)))
++        return;
+       this.log.warn({ event }, "webhook for unknown payment");
+       return;
+     }
+diff --git a/apps/api/src/services/SettlementService.ts b/apps/api/src/services/SettlementService.ts
+index 1647148..fe38bc3 100644
+--- a/apps/api/src/services/SettlementService.ts
++++ b/apps/api/src/services/SettlementService.ts
+@@ -6,10 +6,13 @@ import type {
+ import type { Clock } from "../core/clock";
+ import type { Logger } from "../core/logger";
+ import type { PaymentService } from "./PaymentService";
++import type { DueService } from "./DueService";
+ 
+ /**
+- * COMPLETED → PAID: writes the pro's earnings to the ledger. For cash jobs the pro already holds the customer's money,
+- * so an adjustment deducts it; the balance then shows what the pro owes or is owed.
++ * COMPLETED → PAID: writes the pro's earnings to the ledger.
++ * Online jobs: the earnings go into the wallet, and any cash due is taken out of them first.
++ * Cash jobs: the pro already holds the money, so the earnings are recorded as `cash` (history and charts only,
++ * never the wallet) and BLUFORCE's share (platform fee + service fee) becomes the pro's cash due.
+  */
+ export class SettlementService {
+   constructor(
+@@ -19,6 +22,7 @@ export class SettlementService {
+     private readonly payments: PaymentService,
+     private readonly clock: Clock,
+     private readonly log: Logger,
++    private readonly due?: DueService,
+   ) {}
+ 
+   async settle(
+@@ -30,6 +34,7 @@ export class SettlementService {
+     if (await this.ledger.hasEntryForBooking(b.id, "job")) return; // idempotent
+     const now = this.clock.now().toISOString();
+     const earnings = opts.earningsOverrideCents ?? b.proEarningsCents;
++    const cash = b.paymentMethod === "cash";
+     await this.ledger.add({
+       proId: b.proId,
+       bookingId: b.id,
+@@ -38,18 +43,13 @@ export class SettlementService {
+       amountCents: earnings,
+       availableAt: now,
+       note: opts.note ?? `Job ${b.code}`,
++      cash,
+     });
+-    if (b.paymentMethod === "cash") {
+-      await this.ledger.add({
+-        proId: b.proId,
+-        bookingId: b.id,
+-        payoutId: null,
+-        kind: "adjustment",
+-        amountCents: -b.totalCents,
+-        availableAt: now,
+-        note: `Cash collected · ${b.code}`,
+-      });
++    if (cash) {
+       await this.payments.markCashCollected(b.id);
++      await this.due?.recordCashJob(b, earnings);
++    } else {
++      await this.due?.applyOffset(b.proId, earnings, b.id);
+     }
+     await this.pros.incrementStats(b.proId, { completedJobs: 1 });
+     const paid = await this.bookings.transition(
+@@ -75,5 +75,6 @@ export class SettlementService {
+       availableAt: this.clock.now().toISOString(),
+       note: `Tip · ${b.code}`,
+     });
++    await this.due?.applyOffset(b.proId, amountCents, bookingId);
+   }
+ }
+diff --git a/apps/api/test/booking-flow.test.ts b/apps/api/test/booking-flow.test.ts
+index 6fe442f..424539d 100644
+--- a/apps/api/test/booking-flow.test.ts
++++ b/apps/api/test/booking-flow.test.ts
+@@ -14,6 +14,7 @@ import { MatchingService } from "../src/services/MatchingService";
+ import { BookingPresenter } from "../src/services/BookingPresenter";
+ import { BookingService } from "../src/services/BookingService";
+ import { SettlementService } from "../src/services/SettlementService";
++import { DueService } from "../src/services/DueService";
+ import { JobService } from "../src/services/JobService";
+ import { PaymentProviderRegistry } from "../src/providers/payments/PaymentProvider";
+ import {
+@@ -71,6 +72,15 @@ function build(m: Memory) {
+     { success: "x", cancel: "y" },
+     log,
+   );
++  const due = new DueService(
++    m.dueRepo(),
++    m.ledgerRepo(),
++    settings,
++    new PaymentProviderRegistry([new CashPaymentProvider(), new MockPaymentProvider()]),
++    notifications,
++    clock,
++    log,
++  );
+   const matching = new MatchingService(
+     m.bookingRepo(),
+     m.offerRepo(),
+@@ -82,6 +92,7 @@ function build(m: Memory) {
+     events,
+     clock,
+     log,
++    due,
+   );
+   const presenter = new BookingPresenter(
+     m.bookingRepo(),
+@@ -116,6 +127,7 @@ function build(m: Memory) {
+     payments,
+     clock,
+     log,
++    due,
+   );
+   const jobs = new JobService(
+     m.bookingRepo(),
+@@ -139,7 +151,7 @@ function build(m: Memory) {
+       null,
+     );
+   });
+-  return { bookings, jobs, matching };
++  return { bookings, jobs, matching, due, settlement };
+ }
+ 
+ function seed(m: Memory, opts: { proOnline: boolean }) {
+@@ -269,11 +281,18 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
+     const b = m.bookings.get(booking.id)!;
+     expect(b.totalCents).toBe(304_900);
+     expect(b.proEarningsCents).toBe(187_000 + 55_250);
+-    // cash: pro keeps the customer's cash; ledger nets earnings minus cash collected
+-    const net = m.ledger
++    // cash: the earnings are recorded as cash (not in the wallet) and BLUFORCE's share becomes the pro's due
++    const wallet = m.ledger
++      .filter((e) => e.proId === PRO && !e.cash)
++      .reduce((s, e) => s + e.amountCents, 0);
++    expect(wallet).toBe(0);
++    const cashJob = m.ledger.find((e) => e.proId === PRO && e.kind === "job");
++    expect(cashJob?.cash).toBe(true);
++    expect(cashJob?.amountCents).toBe(b.proEarningsCents);
++    const owed = m.due
+       .filter((e) => e.proId === PRO)
+       .reduce((s, e) => s + e.amountCents, 0);
+-    expect(net).toBe(b.proEarningsCents - b.totalCents);
++    expect(owed).toBe(b.totalCents - b.proEarningsCents);
+     expect(m.pros.get(PRO)!.completedJobs).toBe(1);
+     expect(m.notifications.map((n) => n.kind)).toEqual(
+       expect.arrayContaining([
+diff --git a/apps/api/test/due.test.ts b/apps/api/test/due.test.ts
+new file mode 100644
+index 0000000..0b3afa7
+--- /dev/null
++++ b/apps/api/test/due.test.ts
+@@ -0,0 +1,104 @@
++import { beforeEach, describe, expect, it } from "vitest";
++import pino from "pino";
++import { Memory } from "./fakes";
++import { FixedClock } from "../src/core/clock";
++import { AuditService } from "../src/services/AuditService";
++import { SettingsService } from "../src/services/SettingsService";
++import { NotificationService } from "../src/services/NotificationService";
++import { DueService } from "../src/services/DueService";
++import { PaymentProviderRegistry } from "../src/providers/payments/PaymentProvider";
++import { CashPaymentProvider, MockPaymentProvider } from "../src/providers/payments/LocalProviders";
++import type { Booking } from "../src/domain/records";
++
++const log = pino({ level: "silent" });
++const PRO = "22222222-2222-4222-8222-222222222222";
++const DAY = 86_400_000;
++
++/** The ₱350 job from the screenshots: ₱199 service fee, 15% platform fee. */
++function cashJob(id: string, over: Partial<Booking> = {}): Booking {
++  return {
++    id,
++    code: `BF-${id}`,
++    proId: PRO,
++    paymentMethod: "cash",
++    jobPriceCents: 35_000,
++    serviceFeeCents: 19_900,
++    totalCents: 54_900,
++    platformFeeCents: 5_250,
++    proEarningsCents: 29_750,
++    ...over,
++  } as Booking;
++}
++
++describe("cash due", () => {
++  let m: Memory;
++  let clock: FixedClock;
++  let due: DueService;
++  beforeEach(() => {
++    m = new Memory();
++    m.profiles.set(PRO, { id: PRO, fullName: "Pro", phone: null, email: null } as never);
++    clock = new FixedClock(new Date());
++    const audit = new AuditService({ record: async () => {}, list: async () => ({ items: [], total: 0 }) });
++    const settings = new SettingsService(m.settingsRepo(), audit);
++    due = new DueService(
++      m.dueRepo(),
++      m.ledgerRepo(),
++      settings,
++      new PaymentProviderRegistry([new CashPaymentProvider(), new MockPaymentProvider()]),
++      new NotificationService(m.notificationRepo(), m.profileRepo(), [], log),
++      clock,
++      log,
++    );
++  });
++
++  const wallet = () => m.ledger.filter((e) => !e.cash).reduce((s, e) => s + e.amountCents, 0);
++
++  it("turns BLUFORCE's share of a cash job into due, without touching the wallet", async () => {
++    await due.recordCashJob(cashJob("a"));
++    await due.recordCashJob(cashJob("a")); // idempotent
++    expect((await due.state(PRO)).dueCents).toBe(25_150); // ₱52.50 platform fee + ₱199 service fee
++    expect(wallet()).toBe(0);
++  });
++
++  it("takes the due out of the next online earnings first", async () => {
++    await due.recordCashJob(cashJob("a"));
++    const taken = await due.applyOffset(PRO, 40_000, "online-job");
++    expect(taken).toBe(25_150);
++    expect(wallet()).toBe(-25_150); // the settlement adds the +₱400 job entry itself
++    expect((await due.state(PRO)).dueCents).toBe(0);
++    expect(await due.applyOffset(PRO, 10_000, "next")).toBe(0);
++  });
++
++  it("pauses cash jobs at the limit", async () => {
++    for (const id of ["a", "b", "c", "d", "e"]) await due.recordCashJob(cashJob(id));
++    expect((await due.state(PRO)).dueCents).toBe(125_750);
++    expect(await due.isCashPaused(PRO)).toBe(false);
++    await due.recordCashJob(cashJob("f"));
++    const st = await due.state(PRO);
++    expect(st.cashPaused).toBe(true);
++    expect(st.pausedReason).toBe("limit");
++    expect(m.notifications.some((n) => n.kind === "cash_due_paused")).toBe(true);
++  });
++
++  it("pauses cash jobs when the oldest unpaid job passes the days limit", async () => {
++    await due.recordCashJob(cashJob("a"));
++    m.due[0]!.createdAt = new Date(clock.now().getTime() - 8 * DAY).toISOString();
++    expect((await due.state(PRO)).pausedReason).toBe("overdue");
++    await due.applyOffset(PRO, 25_150, "online");
++    expect(await due.isCashPaused(PRO)).toBe(false);
++  });
++
++  it("lets the pro pay the due now (mock gateway pays at once)", async () => {
++    await due.recordCashJob(cashJob("a"));
++    const out = await due.startPayment(PRO);
++    expect(out.payment.status).toBe("paid");
++    expect((await due.state(PRO)).dueCents).toBe(0);
++    await expect(due.startPayment(PRO)).rejects.toThrow(/don’t owe/);
++  });
++
++  it("pays the pro when a BLUFORCE promo cut the cash below their earnings", async () => {
++    await due.recordCashJob(cashJob("a", { totalCents: 20_000 }));
++    expect((await due.state(PRO)).dueCents).toBe(0);
++    expect(wallet()).toBe(9_750);
++  });
++});
+diff --git a/apps/api/test/fakes.ts b/apps/api/test/fakes.ts
+index f315830..fdf090d 100644
+--- a/apps/api/test/fakes.ts
++++ b/apps/api/test/fakes.ts
+@@ -22,6 +22,8 @@ export class Memory {
+   payments = new Map<string, R.Payment>();
+   refunds: R.Refund[] = [];
+   ledger: R.LedgerEntry[] = [];
++  due: R.DueEntry[] = [];
++  duePayments: R.DuePayment[] = [];
+   notifications: R.Notification[] = [];
+   credits: R.Credit[] = [];
+   seq = 20000;
+@@ -314,7 +316,7 @@ export class Memory {
+       },
+       balance: async (p) => ({
+         availableCents: this.ledger
+-          .filter((e) => e.proId === p)
++          .filter((e) => e.proId === p && !e.cash)
+           .reduce((s, e) => s + e.amountCents, 0),
+         pendingCents: 0,
+       }),
+@@ -330,6 +332,32 @@ export class Memory {
+       listForBooking: async () => [],
+     };
+   }
++  dueRepo(): I.IDueRepository {
++    return {
++      add: async (e) => {
++        const row: R.DueEntry = { ...e, id: this.due.length + 1, createdAt: now() };
++        this.due.push(row);
++        return row;
++      },
++      list: async (p) => this.due.filter((e) => e.proId === p),
++      hasCashJobEntry: async (b) =>
++        this.due.some((e) => e.bookingId === b && e.kind === "cash_job"),
++      createPayment: async (p) => {
++        const row: R.DuePayment = { ...p, id: randomUUID(), createdAt: now() };
++        this.duePayments.push(row);
++        return row;
++      },
++      updatePayment: async (id, patch) => {
++        const row = this.duePayments.find((x) => x.id === id)!;
++        Object.assign(row, patch);
++        return row;
++      },
++      findPaymentByProviderRef: async (prov, ref) =>
++        this.duePayments.find((x) => x.provider === prov && x.providerRef === ref) ?? null,
++      findPendingPayment: async (p) =>
++        this.duePayments.find((x) => x.proId === p && x.status === "pending") ?? null,
++    };
++  }
+   promoRepo(): I.IPromoRepository {
+     return {
+       findByCode: async () => null,
+diff --git a/apps/mobile/app/pro/(tabs)/earnings.tsx b/apps/mobile/app/pro/(tabs)/earnings.tsx
+index 90cc7d4..e6eb37c 100644
+--- a/apps/mobile/app/pro/(tabs)/earnings.tsx
++++ b/apps/mobile/app/pro/(tabs)/earnings.tsx
+@@ -1,9 +1,13 @@
+ import { useState } from "react";
+ import { View } from "react-native";
+ import { router } from "expo-router";
++import * as WebBrowser from "expo-web-browser";
++import type { DueDTO } from "@bluforce/shared";
+ import { useEarnings } from "@/hooks/usePro";
+-import { dayTime, pesoWhole } from "@/lib/format";
+-import { Btn, Card, Chip, Lbl, Row, Screen, Skeleton, T } from "@/design/kit";
++import { pro } from "@/services";
++import { errorMessage } from "@/lib/api";
++import { dayTime, pesoExact, pesoWhole, shortDate } from "@/lib/format";
++import { Btn, Card, Chip, ErrorNote, Lbl, Row, Screen, Skeleton, T } from "@/design/kit";
+ import { Icon } from "@/design/Icon";
+ import { C } from "@/design/tokens";
+ 
+@@ -49,8 +53,9 @@ export default function Earnings() {
+         <View style={{ minHeight: 44, alignItems: "center", justifyContent: "center", borderRadius: 999, backgroundColor: C.night }}>
+           <T s={14} w={800} c={C.volt} onPress={() => router.push("/pro/payouts")}>Payout history</T>
+         </View>
+-        <T s={12} c={C.night}>Free once a day · arrives in minutes{e?.pendingCents ? ` · ${pesoWhole(e.pendingCents)} pending` : ""}</T>
++        <T s={12} c={C.night}>Online payments only · free once a day · arrives in minutes{e?.pendingCents ? ` · ${pesoWhole(e.pendingCents)} pending` : ""}</T>
+       </View>
++      {e?.due && (e.due.dueCents > 0 || e.due.pendingPayment) && <DueCard due={e.due} onChange={() => q.refetch()} />}
+       <View style={{ gap: 8 }}>
+         <Lbl>Recent</Lbl>
+         {e?.recent?.length === 0 && <Card style={{ padding: 16 }}><T s={14} c={C.pm}>Finished jobs and cash-outs show up here.</T></Card>}
+@@ -58,7 +63,10 @@ export default function Earnings() {
+           <Card key={r.id} onPress={r.bookingId ? () => router.push(`/pro/earning/${r.bookingId}`) : r.kind === "payout" ? () => router.push("/pro/payouts") : undefined} style={{ paddingVertical: 14, paddingHorizontal: 16 }}>
+             <Row>
+               <View style={{ flex: 1 }}><T s={14} w={700}>{r.title}</T><T s={12} c={C.pm}>{dayTime(r.at)}</T></View>
+-              <T s={14} w={700} c={r.amountCents > 0 ? C.pGreen : C.white}>{r.amountCents > 0 ? "+" : "−"}{pesoWhole(Math.abs(r.amountCents))}</T>
++              <View style={{ alignItems: "flex-end" }}>
++                <T s={14} w={700} c={r.cash ? C.white : r.amountCents > 0 ? C.pGreen : C.white}>{r.amountCents > 0 ? "+" : "−"}{pesoExact(Math.abs(r.amountCents))}</T>
++                {r.cash && <T s={11} c={C.pm}>Kept in cash</T>}
++              </View>
+             </Row>
+           </Card>
+         ))}
+@@ -66,3 +74,49 @@ export default function Earnings() {
+     </Screen>
+   );
+ }
++
++/** What the pro owes BLUFORCE from cash jobs. Separate from the wallet: the wallet is online money only. */
++function DueCard({ due, onChange }: { due: DueDTO; onChange: () => void }) {
++  const [busy, setBusy] = useState(false);
++  const [err, setErr] = useState<string | null>(null);
++  const pct = Math.min(1, due.limitCents > 0 ? due.dueCents / due.limitCents : 0);
++  const tone = due.cashPaused ? "#FF8A90" : pct >= 0.8 ? C.caution : C.volt;
++  async function pay() {
++    setBusy(true); setErr(null);
++    try {
++      const r = await pro.payDue("gcash");
++      if (r.checkoutUrl) await WebBrowser.openAuthSessionAsync(r.checkoutUrl, "bluforce://payment");
++      onChange();
++    } catch (e) { setErr(errorMessage(e)); } finally { setBusy(false); }
++  }
++  return (
++    <Card style={{ padding: 18, gap: 12, borderWidth: due.cashPaused ? 1.5 : 0, borderColor: "#FF8A90" }}>
++      <Row align="flex-start">
++        <View style={{ flex: 1 }}>
++          <T s={11} w={800} ls={0.12} c={C.pm}>DUE TO BLUFORCE</T>
++          <T d s={28}>{pesoExact(due.dueCents)}</T>
++        </View>
++        <Icon name="cash" size={26} color={C.pm} />
++      </Row>
++      <T s={12} lh={1.5} c={C.pm}>From your cash jobs: the platform fee and the customer’s service fee you collected. It’s taken from your next online earnings, or pay it now.</T>
++      <View accessibilityLabel={`${Math.round(pct * 100)}% of the ${pesoWhole(due.limitCents)} limit`} style={{ height: 8, borderRadius: 999, backgroundColor: C.pTrack, overflow: "hidden" }}>
++        <View style={{ width: `${Math.max(2, Math.round(pct * 100))}%`, height: 8, borderRadius: 999, backgroundColor: tone }} />
++      </View>
++      <Row>
++        <T s={12} c={C.pm}>Limit {pesoWhole(due.limitCents)}</T>
++        {due.payBy && <T s={12} w={700} c={due.pausedReason === "overdue" ? "#FF8A90" : C.white}>Pay by {shortDate(due.payBy)}</T>}
++      </Row>
++      {due.cashPaused && (
++        <View style={{ flexDirection: "row", gap: 10, padding: 12, borderRadius: 14, backgroundColor: "#3B1417" }}>
++          <Icon name="alert" size={18} color="#FF8A90" />
++          <T s={13} lh={1.5} c={C.white} style={{ flex: 1 }}>
++            {due.pausedReason === "limit" ? `You reached the ${pesoWhole(due.limitCents)} limit.` : `This is over ${due.maxDays} days unpaid.`} You’ll get online jobs only until it’s paid.
++          </T>
++        </View>
++      )}
++      {due.pendingPayment && <T s={12} c={C.caution}>Payment of {pesoExact(due.pendingPayment.amountCents)} is still processing.</T>}
++      {err && <ErrorNote message={err} />}
++      <Btn kind="volt" title={`Pay ${pesoExact(due.dueCents)} now with GCash`} loading={busy} disabled={due.dueCents <= 0} onPress={pay} style={{ minHeight: 48 }} />
++    </Card>
++  );
++}
+diff --git a/apps/mobile/app/pro/earning/[id].tsx b/apps/mobile/app/pro/earning/[id].tsx
+index d827c8d..7a95ab1 100644
+--- a/apps/mobile/app/pro/earning/[id].tsx
++++ b/apps/mobile/app/pro/earning/[id].tsx
+@@ -2,7 +2,7 @@ import { View } from "react-native";
+ import { router, useLocalSearchParams } from "expo-router";
+ import { useQuery } from "@tanstack/react-query";
+ import { pro } from "@/services";
+-import { pesoWhole, shortDate, firstName } from "@/lib/format";
++import { pesoExact, shortDate, firstName } from "@/lib/format";
+ import { Btn, Card, ErrorNote, Loading, Row, Screen, T, Top } from "@/design/kit";
+ import { Icon } from "@/design/Icon";
+ import { C } from "@/design/tokens";
+@@ -14,25 +14,37 @@ export default function EarningDetail() {
+   if (q.isLoading) return <Loading />;
+   const e = q.data;
+   if (!e) return <Screen><ErrorNote message="Couldn’t load this job’s earnings." onRetry={() => q.refetch()} /></Screen>;
+-  const paid = e.status === "PAID";
++  const paid = e.paid ?? e.status === "Paid to your balance";
++  const cash = e.cash ?? null;
+   return (
+     <Screen pad={[20, 20, 28]} gap={18}>
+       <Top title="Job earnings" titleSize={26} sub={`${e.serviceName}${e.quantity > 1 ? ` × ${e.quantity}` : ""}${e.completedAt ? ` · ${shortDate(e.completedAt)}` : ""}`} fallback="/pro/earnings" />
+       <Card style={{ padding: 18, gap: 12 }}>
+-        {e.lines.map((l) => <Row key={l.label}><T s={14}>{l.label}</T><T s={14}>{pesoWhole(l.cents)}</T></Row>)}
++        {e.lines.map((l) => <Row key={l.label}><T s={14}>{l.label}</T><T s={14}>{pesoExact(l.cents)}</T></Row>)}
+         <View style={{ height: 1, backgroundColor: C.p2 }} />
+-        <Row><T s={14}>Job total</T><T s={14} w={700}>{pesoWhole(e.jobTotalCents)}</T></Row>
+-        <Row><T s={14}>Platform fee ({e.platformFeeBps / 100}%)</T><T s={14}>−{pesoWhole(e.platformFeeCents)}</T></Row>
+-        {e.tipCents > 0 && <Row><T s={14}>Tip</T><T s={14} c={C.pGreen}>+{pesoWhole(e.tipCents)}</T></Row>}
++        <Row><T s={14}>Job total</T><T s={14} w={700}>{pesoExact(e.jobTotalCents)}</T></Row>
++        <Row><T s={14}>Platform fee ({e.platformFeeBps / 100}%)</T><T s={14}>−{pesoExact(e.platformFeeCents)}</T></Row>
++        {e.tipCents > 0 && <Row><T s={14}>Tip</T><T s={14} c={C.pGreen}>+{pesoExact(e.tipCents)}</T></Row>}
+         <View style={{ height: 1, backgroundColor: C.p2 }} />
+-        <Row><T s={14} w={800}>You earned</T><T s={20} w={700} c={C.volt}>{pesoWhole(e.earnedCents)}</T></Row>
++        <Row><T s={14} w={800}>You earned</T><T s={20} w={700} c={C.volt}>{pesoExact(e.earnedCents)}</T></Row>
+       </Card>
++      {cash && (
++        <Card style={{ padding: 18, gap: 12 }}>
++          <T s={11} w={800} ls={0.12} c={C.pm}>CASH PAYMENT</T>
++          <Row><T s={14}>Cash you collected</T><T s={14} w={700}>{pesoExact(cash.collectedCents)}</T></Row>
++          <Row><T s={13} c={C.pm}>Includes the customer’s service fee</T><T s={13} c={C.pm}>{pesoExact(cash.serviceFeeCents)}</T></Row>
++          <Row><T s={14}>Yours to keep</T><T s={14} c={C.pGreen}>{pesoExact(e.earnedCents)}</T></Row>
++          <View style={{ height: 1, backgroundColor: C.p2 }} />
++          <Row><T s={14} w={800}>Owed to BLUFORCE</T><T s={18} w={700}>{pesoExact(cash.remitCents)}</T></Row>
++          <T s={12} lh={1.5} c={C.pm}>Platform fee + service fee. It’s added to your cash due and taken from your next online earnings, or you can pay it now in Earnings.</T>
++        </Card>
++      )}
+       <Card style={{ padding: 16 }}>
+         <View style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}>
+           <View style={{ width: 44, height: 44, borderRadius: 14, backgroundColor: paid ? "#14331F" : "#3A2E00", alignItems: "center", justifyContent: "center" }}><Icon name={paid ? "check" : "clock"} size={22} color={paid ? C.pGreen : C.caution} width={paid ? 3 : 2} /></View>
+           <View style={{ flex: 1, gap: 2 }}>
+-            <T w={700}>{paid ? "Paid to your balance" : "Waiting for confirmation"}</T>
+-            <T s={13} lh={1.5} c={C.pm}>{paid ? `Added after ${firstName(e.customerName) || "the customer"} confirmed the receipt. Service fees and promos don’t change what you earn.` : "Your earnings land in your balance once the customer confirms the receipt."}</T>
++            <T w={700}>{paid ? (cash ? "Kept in cash" : "Paid to your balance") : "Waiting for confirmation"}</T>
++            <T s={13} lh={1.5} c={C.pm}>{paid ? (cash ? "You already have this money, so it isn’t added to your cash-out balance." : `Added after ${firstName(e.customerName) || "the customer"} confirmed the receipt. Service fees and promos don’t change what you earn.`) : "Your earnings land in your balance once the customer confirms the receipt."}</T>
+           </View>
+         </View>
+       </Card>
+diff --git a/apps/mobile/src/lib/format.ts b/apps/mobile/src/lib/format.ts
+index d459ae3..e79855f 100644
+--- a/apps/mobile/src/lib/format.ts
++++ b/apps/mobile/src/lib/format.ts
+@@ -53,6 +53,11 @@ export const firstName = (n: string | null | undefined) => (n ?? "").trim().spli
+ export const km = (n: number | null | undefined) => (n == null ? "" : `${n < 10 ? n.toFixed(1) : Math.round(n)} km`);
+ /** ₱ without decimals for whole pesos (design: "₱1,600"). */
+ export const pesoWhole = (cents: number) => `₱${Math.round(cents / 100).toLocaleString("en-US")}`;
++/** ₱ with centavos only when there are any: "₱350", "₱297.50" (money that must add up exactly). */
++export const pesoExact = (cents: number) => {
++  const v = Math.round(cents) / 100;
++  return `₱${v.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}`;
++};
+ /** "+₱2,083" / "−₱3,500" */
+ export const signed = (cents: number) => `${cents < 0 ? "−" : "+"}${pesoWhole(Math.abs(cents))}`;
+ /** "02:14" / "1:02:14" */
+diff --git a/apps/mobile/src/lib/notificationRoutes.ts b/apps/mobile/src/lib/notificationRoutes.ts
+index c9d20df..e4fe91b 100644
+--- a/apps/mobile/src/lib/notificationRoutes.ts
++++ b/apps/mobile/src/lib/notificationRoutes.ts
+@@ -15,6 +15,7 @@ export function routeFor(screen: string, data: Record<string, unknown>): string
+     case "pro/reschedule": return id ? `/pro/reschedule/${id}` : "/pro/jobs";
+     case "pro/jobs": return "/pro/jobs";
+     case "pro/payouts": return "/pro/payouts";
++    case "pro/earnings": return "/pro/earnings";
+     case "pro/documents": return "/pro/documents";
+     case "pro/verify": return "/pro/verify";
+     case "pro/standards": return "/pro/standards";
+diff --git a/apps/mobile/src/services/ProService.ts b/apps/mobile/src/services/ProService.ts
+index 2ba3cc2..522affe 100644
+--- a/apps/mobile/src/services/ProService.ts
++++ b/apps/mobile/src/services/ProService.ts
+@@ -1,4 +1,4 @@
+-import type { ApplicationDTO, BookingDTO, EarningsDTO, JobEarningsDTO, OfferDTO, Paged, PayoutDTO, ProDashboardDTO, ProSettingsDTO, ReviewsSummaryDTO } from "@bluforce/shared";
++import type { ApplicationDTO, BookingDTO, DueDTO, EarningsDTO, JobEarningsDTO, OfferDTO, Paged, PayoutDTO, ProDashboardDTO, ProSettingsDTO, ReviewsSummaryDTO } from "@bluforce/shared";
+ import type { ApiClient } from "@/lib/api";
+ 
+ export type DocumentKind = "government_id" | "selfie" | "nbi_clearance" | "certificate" | "work_photo";
+@@ -41,6 +41,9 @@ export class ProService {
+   earnings() { return this.api.get<EarningsDTO>("/pro/earnings"); }
+   jobEarnings(bookingId: string) { return this.api.get<JobEarningsDTO>(`/pro/earnings/jobs/${bookingId}`); }
+   payouts() { return this.api.get<Paged<PayoutDTO>>("/pro/payouts", { page: 1, pageSize: 50 }); }
++  /** What the pro owes BLUFORCE from cash jobs, and paying it (GCash / bank checkout). */
++  due() { return this.api.get<DueDTO>("/pro/due"); }
++  payDue(method: "gcash" | "card" | "paymaya" = "gcash") { return this.api.post<{ checkoutUrl: string | null; status: "pending" | "paid" | "failed"; amountCents: number }>("/pro/due/pay", { method }); }
+   cashOut(amountCents: number) { return this.api.post<PayoutDTO>("/pro/payouts", { amountCents }); }
+ 
+   settings() { return this.api.get<ProSettingsDTO>("/pro/settings"); }
+diff --git a/packages/shared/src/constants.ts b/packages/shared/src/constants.ts
+index efca316..215ff0b 100644
+--- a/packages/shared/src/constants.ts
++++ b/packages/shared/src/constants.ts
+@@ -19,6 +19,10 @@ export const DEFAULT_SETTINGS = {
+   autoConfirmHours: 24,
+   /** Minimum balance a pro can cash out, in centavos. */
+   minCashOutCents: 50_000,
++  /** Cash jobs: once a pro owes BLUFORCE this much (centavos), they stop getting cash jobs until they pay. */
++  dueLimitCents: 150_000,
++  /** Cash jobs: days a due can stay unpaid before the pro stops getting cash jobs. */
++  dueMaxDays: 7,
+ } as const;
+ 
+ export type PlatformSettings = { -readonly [K in keyof typeof DEFAULT_SETTINGS]: number };
+diff --git a/packages/shared/src/schemas.ts b/packages/shared/src/schemas.ts
+index fcdefdf..d482f30 100644
+--- a/packages/shared/src/schemas.ts
++++ b/packages/shared/src/schemas.ts
+@@ -147,6 +147,8 @@ export const SettingsInput = z.object({
+   noShowWaitMinutes: z.number().int().min(5).max(180).optional(),
+   autoConfirmHours: z.number().int().min(1).max(168).optional(),
+   minCashOutCents: cents.optional(),
++  dueLimitCents: cents.optional(),
++  dueMaxDays: z.number().int().min(1).max(60).optional(),
+ });
+ export const PromoInput = z.object({
+   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,30}$/),
+diff --git a/packages/shared/src/types.ts b/packages/shared/src/types.ts
+index d055b89..26ade5a 100644
+--- a/packages/shared/src/types.ts
++++ b/packages/shared/src/types.ts
+@@ -78,13 +78,33 @@ export interface NotificationDTO { id: string; kind: string; title: string; body
+ export interface EarningsDTO {
+   availableCents: number; pendingCents: number; todayCents: number; weekCents: number; jobs: { bookingId: string; code: string; amountCents: number; at: string }[];
+   periods?: Record<"today" | "week" | "month", { totalCents: number; jobs: number; changePct: number | null; bars: { label: string; cents: number }[] }>;
+-  recent?: { id: string; kind: string; title: string; subtitle: string; amountCents: number; at: string; bookingId: string | null }[];
++  /** `cash: true` = earnings the pro already holds in cash; they are not in the wallet. */
++  recent?: { id: string; kind: string; title: string; subtitle: string; amountCents: number; at: string; bookingId: string | null; cash?: boolean }[];
+   payoutMethod?: { type: "gcash" | "bank"; last4: string; bankName: string | null } | null;
+   minCashOutCents?: number;
++  due?: DueDTO;
++}
++/** What a pro owes BLUFORCE from cash jobs (platform fee + service fee), separate from the wallet. */
++export interface DueDTO {
++  dueCents: number; limitCents: number; maxDays: number;
++  /** When the current unpaid due started; null when nothing is owed. */
++  dueSince: string | null;
++  /** Last day to pay before cash jobs pause; null when nothing is owed. */
++  payBy: string | null;
++  /** True when the pro gets online jobs only until the due is paid. */
++  cashPaused: boolean;
++  pausedReason: "limit" | "overdue" | null;
++  /** A started GCash / bank payment still waiting for the gateway. */
++  pendingPayment: { id: string; amountCents: number; checkoutUrl: string | null } | null;
++  recent: { id: string; kind: "cash_job" | "offset" | "payment" | "adjustment"; title: string; amountCents: number; at: string; bookingId: string | null }[];
+ }
+ export interface JobEarningsDTO {
+   bookingId: string; code: string; serviceName: string; quantity: number; customerName: string | null; completedAt: string | null;
+   lines: { label: string; cents: number }[]; jobTotalCents: number; platformFeeCents: number; platformFeeBps: number; tipCents: number; earnedCents: number; status: string;
++  paid?: boolean;
++  paymentMethod?: string;
++  /** Cash jobs only: what the customer handed over, the service fee in it, and what goes back to BLUFORCE. */
++  cash?: { collectedCents: number; serviceFeeCents: number; remitCents: number } | null;
+ }
+ export interface PayoutDTO { id: string; amountCents: number; status: "requested" | "approved" | "sent" | "failed" | "on_hold"; method: string; createdAt: string }
+ 
+diff --git a/supabase/migrations/20261211000001_cash_due.sql b/supabase/migrations/20261211000001_cash_due.sql
+new file mode 100644
+index 0000000..76c6da3
+--- /dev/null
++++ b/supabase/migrations/20261211000001_cash_due.sql
+@@ -0,0 +1,80 @@
++-- Cash jobs no longer touch the pro's wallet.
++--
++-- Before: a cash job wrote +earnings and −cash collected to earnings_ledger, so the wallet showed a big negative.
++-- Now:
++--   * earnings_ledger.cash = true marks earnings the pro already holds in cash. They still count in the
++--     earnings charts and history, but pro_balance() (the cash-out wallet) ignores them.
++--   * pro_due_ledger tracks what the pro owes BLUFORCE from cash jobs (platform fee + service fee).
++--     due = sum(amount_cents); positive means the pro owes BLUFORCE.
++--   * The due is paid by automatic deduction from online earnings, or by the pro with GCash / bank (due_payments).
++--   * Past dueLimitCents or dueMaxDays the pro stops getting cash jobs until the due is paid.
++
++alter table earnings_ledger add column if not exists cash boolean not null default false;
++
++create or replace function pro_balance(p_pro_id uuid)
++returns table (available_cents bigint, pending_cents bigint)
++language sql stable as $$
++  select coalesce(sum(amount_cents) filter (where available_at <= now()), 0),
++         coalesce(sum(amount_cents) filter (where available_at > now()), 0)
++  from earnings_ledger where pro_id = p_pro_id and not cash;
++$$;
++
++create table due_payments (
++  id uuid primary key default gen_random_uuid(),
++  pro_id uuid not null references profiles(id),
++  amount_cents int not null check (amount_cents > 0),
++  method text not null,
++  provider text not null,
++  provider_ref text,
++  provider_payment_id text,
++  checkout_url text,
++  status text not null default 'pending' check (status in ('pending','paid','failed')),
++  created_at timestamptz not null default now(),
++  updated_at timestamptz not null default now()
++);
++create trigger due_payments_updated before update on due_payments for each row execute function set_updated_at();
++create index due_payments_pro_idx on due_payments(pro_id, created_at desc);
++create unique index due_payments_provider_ref_idx on due_payments(provider, provider_ref) where provider_ref is not null;
++
++-- Never update rows; add entries.
++create table pro_due_ledger (
++  id bigserial primary key,
++  pro_id uuid not null references profiles(id),
++  booking_id uuid references bookings(id),
++  due_payment_id uuid references due_payments(id),
++  kind text not null check (kind in ('cash_job','offset','payment','adjustment')),
++  amount_cents int not null,
++  note text,
++  created_at timestamptz not null default now()
++);
++create index pro_due_ledger_pro_idx on pro_due_ledger(pro_id, created_at);
++create unique index pro_due_ledger_cash_job_idx on pro_due_ledger(booking_id) where kind = 'cash_job';
++
++alter table due_payments enable row level security;
++alter table pro_due_ledger enable row level security;
++create policy "pro reads own due" on pro_due_ledger for select using (pro_id = auth.uid());
++create policy "pro reads own due payments" on due_payments for select using (pro_id = auth.uid());
++
++insert into platform_settings (key, value) values
++  ('dueLimitCents', '150000'), ('dueMaxDays', '7')
++on conflict (key) do nothing;
++
++-- Backfill cash jobs settled under the old rule (+earnings and −"Cash collected" in the wallet):
++-- their earnings become cash, BLUFORCE's share becomes due, and the old "Cash collected" rows are removed
++-- because the due now carries them.
++with old as (
++  select l.id as job_entry_id, l.pro_id, l.booking_id, l.amount_cents as earned, b.total_cents, b.code, l.created_at
++  from earnings_ledger l
++  join bookings b on b.id = l.booking_id
++  where l.kind = 'job' and b.payment_method = 'cash' and not l.cash
++)
++insert into pro_due_ledger (pro_id, booking_id, kind, amount_cents, note, created_at)
++select pro_id, booking_id, 'cash_job', greatest(0, total_cents - earned), 'Cash job ' || code, created_at from old
++on conflict do nothing;
++
++update earnings_ledger l set cash = true
++from bookings b
++where b.id = l.booking_id and l.kind = 'job' and b.payment_method = 'cash' and not l.cash;
++
++delete from earnings_ledger
++where kind = 'adjustment' and booking_id is not null and note like 'Cash collected · %';
+diff --git a/supabase/seed.sql b/supabase/seed.sql
+index 86d1dad..ad617f6 100644
+--- a/supabase/seed.sql
++++ b/supabase/seed.sql
+@@ -2,7 +2,8 @@
+ insert into platform_settings (key, value) values
+   ('platformFeeBps', '1500'), ('serviceFeeCents', '19900'), ('acceptWindowSeconds', '60'),
+   ('matchingRadiusKm', '10'), ('maxOffersPerBooking', '5'), ('lateCancelFeeCents', '10000'),
+-  ('lateCancelWindowMinutes', '60'), ('noShowWaitMinutes', '30'), ('autoConfirmHours', '24'), ('minCashOutCents', '50000')
++  ('lateCancelWindowMinutes', '60'), ('noShowWaitMinutes', '30'), ('autoConfirmHours', '24'), ('minCashOutCents', '50000'),
++  ('dueLimitCents', '150000'), ('dueMaxDays', '7')
+ on conflict (key) do nothing;
+ 
+ insert into service_areas (name, city, center_lat, center_lng, radius_km, is_active) values

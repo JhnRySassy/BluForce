@@ -1,10 +1,13 @@
 import type {
+  IDueRepository,
   ILedgerRepository,
   IPaymentRepository,
   IPromoRepository,
 } from "./interfaces";
 import type {
   Credit,
+  DueEntry,
+  DuePayment,
   LedgerEntry,
   PageQuery,
   Payment,
@@ -464,5 +467,91 @@ export class SupabasePromoRepository
         "listing promos",
       ),
     );
+  }
+}
+
+export class SupabaseDueRepository
+  extends SupabaseRepository
+  implements IDueRepository
+{
+  async add(e: Omit<DueEntry, "id" | "createdAt">) {
+    return toCamel<DueEntry>(
+      this.unwrap(
+        await this.db.from("pro_due_ledger").insert(toSnake(e)).select("*").single(),
+        "writing cash due",
+      ),
+    );
+  }
+  async list(proId: string) {
+    return this.many<DueEntry>(
+      this.unwrap(
+        await this.db
+          .from("pro_due_ledger")
+          .select("*")
+          .eq("pro_id", proId)
+          .order("created_at")
+          .order("id"),
+        "listing cash due",
+      ),
+    );
+  }
+  async hasCashJobEntry(bookingId: string) {
+    const res = await this.db
+      .from("pro_due_ledger")
+      .select("id", { count: "exact", head: true })
+      .eq("booking_id", bookingId)
+      .eq("kind", "cash_job");
+    this.unwrap(res, "checking cash due");
+    return (res.count ?? 0) > 0;
+  }
+  async createPayment(p: Omit<DuePayment, "id" | "createdAt">) {
+    return toCamel<DuePayment>(
+      this.unwrap(
+        await this.db.from("due_payments").insert(toSnake(p)).select("*").single(),
+        "creating due payment",
+      ),
+    );
+  }
+  async updatePayment(
+    id: string,
+    patch: Partial<Pick<DuePayment, "status" | "providerRef" | "providerPaymentId" | "checkoutUrl">>,
+  ) {
+    return toCamel<DuePayment>(
+      this.unwrap(
+        await this.db
+          .from("due_payments")
+          .update(toSnake(patch))
+          .eq("id", id)
+          .select("*")
+          .single(),
+        "updating due payment",
+      ),
+    );
+  }
+  async findPaymentByProviderRef(provider: string, providerRef: string) {
+    const row = this.maybe(
+      await this.db
+        .from("due_payments")
+        .select("*")
+        .eq("provider", provider)
+        .eq("provider_ref", providerRef)
+        .maybeSingle(),
+      "finding due payment",
+    );
+    return row ? toCamel<DuePayment>(row) : null;
+  }
+  async findPendingPayment(proId: string) {
+    const row = this.maybe(
+      await this.db
+        .from("due_payments")
+        .select("*")
+        .eq("pro_id", proId)
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle(),
+      "finding due payment",
+    );
+    return row ? toCamel<DuePayment>(row) : null;
   }
 }

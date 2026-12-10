@@ -17,6 +17,7 @@ import {
 import type { Booking, Offer } from "../domain/records";
 import type { NotificationService } from "./NotificationService";
 import type { SettingsService } from "./SettingsService";
+import type { DueService } from "./DueService";
 
 /**
  * Sends a booking to one pro at a time (P3, 60-second window). On decline or timeout it moves to the next best pro;
@@ -34,6 +35,7 @@ export class MatchingService {
     private readonly events: EventBus,
     private readonly clock: Clock,
     private readonly log: Logger,
+    private readonly due?: DueService,
   ) {}
 
   /** Called once payment succeeds (or for cash) to move REQUESTED → MATCHING. */
@@ -59,7 +61,15 @@ export class MatchingService {
 
     let candidate: { proId: string; distanceKm: number | null } | null = null;
     const tried = previous.map((o) => o.proId);
-    if (booking.requestedProId && !tried.includes(booking.requestedProId)) {
+    // Pros whose cash due is over the limit or overdue get online jobs only.
+    const cash = booking.paymentMethod === "cash" && !!this.due;
+    const canTake = async (proId: string) =>
+      !cash || !(await this.due!.isCashPaused(proId));
+    if (
+      booking.requestedProId &&
+      !tried.includes(booking.requestedProId) &&
+      (await canTake(booking.requestedProId))
+    ) {
       candidate = { proId: booking.requestedProId, distanceKm: null };
     } else {
       const found = await this.pros.findCandidates({
@@ -67,11 +77,15 @@ export class MatchingService {
         lat: booking.lat,
         lng: booking.lng,
         radiusKm: s.matchingRadiusKm,
-        exclude: tried,
-        limit: 1,
+        exclude: booking.requestedProId ? [...tried, booking.requestedProId] : tried,
+        limit: cash ? 10 : 1,
       });
-      if (found[0])
-        candidate = { proId: found[0].proId, distanceKm: found[0].distanceKm };
+      for (const f of found) {
+        if (await canTake(f.proId)) {
+          candidate = { proId: f.proId, distanceKm: f.distanceKm };
+          break;
+        }
+      }
     }
     if (!candidate) return this.expire(booking, "No pros available nearby");
 

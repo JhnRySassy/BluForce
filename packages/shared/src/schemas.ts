@@ -147,6 +147,8 @@ export const SettingsInput = z.object({
   noShowWaitMinutes: z.number().int().min(5).max(180).optional(),
   autoConfirmHours: z.number().int().min(1).max(168).optional(),
   minCashOutCents: cents.optional(),
+  dueLimitCents: cents.optional(),
+  dueMaxDays: z.number().int().min(1).max(60).optional(),
 });
 export const PromoInput = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{3,30}$/),

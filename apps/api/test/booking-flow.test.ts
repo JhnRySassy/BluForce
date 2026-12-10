@@ -14,6 +14,7 @@ import { MatchingService } from "../src/services/MatchingService";
 import { BookingPresenter } from "../src/services/BookingPresenter";
 import { BookingService } from "../src/services/BookingService";
 import { SettlementService } from "../src/services/SettlementService";
+import { DueService } from "../src/services/DueService";
 import { JobService } from "../src/services/JobService";
 import { PaymentProviderRegistry } from "../src/providers/payments/PaymentProvider";
 import {
@@ -71,6 +72,15 @@ function build(m: Memory) {
     { success: "x", cancel: "y" },
     log,
   );
+  const due = new DueService(
+    m.dueRepo(),
+    m.ledgerRepo(),
+    settings,
+    new PaymentProviderRegistry([new CashPaymentProvider(), new MockPaymentProvider()]),
+    notifications,
+    clock,
+    log,
+  );
   const matching = new MatchingService(
     m.bookingRepo(),
     m.offerRepo(),
@@ -82,6 +92,7 @@ function build(m: Memory) {
     events,
     clock,
     log,
+    due,
   );
   const presenter = new BookingPresenter(
     m.bookingRepo(),
@@ -116,6 +127,7 @@ function build(m: Memory) {
     payments,
     clock,
     log,
+    due,
   );
   const jobs = new JobService(
     m.bookingRepo(),
@@ -139,7 +151,7 @@ function build(m: Memory) {
       null,
     );
   });
-  return { bookings, jobs, matching };
+  return { bookings, jobs, matching, due, settlement };
 }
 
 function seed(m: Memory, opts: { proOnline: boolean }) {
@@ -269,11 +281,18 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
     const b = m.bookings.get(booking.id)!;
     expect(b.totalCents).toBe(304_900);
     expect(b.proEarningsCents).toBe(187_000 + 55_250);
-    // cash: pro keeps the customer's cash; ledger nets earnings minus cash collected
-    const net = m.ledger
+    // cash: the earnings are recorded as cash (not in the wallet) and BLUFORCE's share becomes the pro's due
+    const wallet = m.ledger
+      .filter((e) => e.proId === PRO && !e.cash)
+      .reduce((s, e) => s + e.amountCents, 0);
+    expect(wallet).toBe(0);
+    const cashJob = m.ledger.find((e) => e.proId === PRO && e.kind === "job");
+    expect(cashJob?.cash).toBe(true);
+    expect(cashJob?.amountCents).toBe(b.proEarningsCents);
+    const owed = m.due
       .filter((e) => e.proId === PRO)
       .reduce((s, e) => s + e.amountCents, 0);
-    expect(net).toBe(b.proEarningsCents - b.totalCents);
+    expect(owed).toBe(b.totalCents - b.proEarningsCents);
     expect(m.pros.get(PRO)!.completedJobs).toBe(1);
     expect(m.notifications.map((n) => n.kind)).toEqual(
       expect.arrayContaining([

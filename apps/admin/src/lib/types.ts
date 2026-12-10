@@ -198,6 +198,8 @@ export type Settings = Record<
   | "lateCancelWindowMinutes"
   | "noShowWaitMinutes"
   | "autoConfirmHours"
-  | "minCashOutCents",
+  | "minCashOutCents"
+  | "dueLimitCents"
+  | "dueMaxDays",
   number
 >;

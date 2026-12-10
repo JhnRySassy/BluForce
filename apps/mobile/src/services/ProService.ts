@@ -1,4 +1,4 @@
-import type { ApplicationDTO, BookingDTO, EarningsDTO, JobEarningsDTO, OfferDTO, Paged, PayoutDTO, ProDashboardDTO, ProSettingsDTO, ReviewsSummaryDTO } from "@bluforce/shared";
+import type { ApplicationDTO, BookingDTO, DueDTO, EarningsDTO, JobEarningsDTO, OfferDTO, Paged, PayoutDTO, ProDashboardDTO, ProSettingsDTO, ReviewsSummaryDTO } from "@bluforce/shared";
 import type { ApiClient } from "@/lib/api";
 
 export type DocumentKind = "government_id" | "selfie" | "nbi_clearance" | "certificate" | "work_photo";
@@ -41,6 +41,9 @@ export class ProService {
   earnings() { return this.api.get<EarningsDTO>("/pro/earnings"); }
   jobEarnings(bookingId: string) { return this.api.get<JobEarningsDTO>(`/pro/earnings/jobs/${bookingId}`); }
   payouts() { return this.api.get<Paged<PayoutDTO>>("/pro/payouts", { page: 1, pageSize: 50 }); }
+  /** What the pro owes BLUFORCE from cash jobs, and paying it (GCash / bank checkout). */
+  due() { return this.api.get<DueDTO>("/pro/due"); }
+  payDue(method: "gcash" | "card" | "paymaya" = "gcash") { return this.api.post<{ checkoutUrl: string | null; status: "pending" | "paid" | "failed"; amountCents: number }>("/pro/due/pay", { method }); }
   cashOut(amountCents: number) { return this.api.post<PayoutDTO>("/pro/payouts", { amountCents }); }
 
   settings() { return this.api.get<ProSettingsDTO>("/pro/settings"); }

@@ -3,22 +3,50 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  focusManager,
+} from "@tanstack/react-query";
 import { AppState, Platform } from "react-native";
-import { useFonts, Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold } from "@expo-google-fonts/manrope";
-import { BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold, BricolageGrotesque_800ExtraBold } from "@expo-google-fonts/bricolage-grotesque";
+import {
+  useFonts,
+  Manrope_400Regular,
+  Manrope_500Medium,
+  Manrope_600SemiBold,
+  Manrope_700Bold,
+  Manrope_800ExtraBold,
+} from "@expo-google-fonts/manrope";
+import {
+  BricolageGrotesque_600SemiBold,
+  BricolageGrotesque_700Bold,
+  BricolageGrotesque_800ExtraBold,
+} from "@expo-google-fonts/bricolage-grotesque";
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ThemeScope } from "@/providers/ThemeProvider";
 import { useNotificationRouting } from "@/lib/push";
 import { Loading } from "@/design/kit";
 
 void SplashScreen.preventAutoHideAsync();
-const queryClient = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: 1 } } });
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 15_000, retry: 1 } },
+});
 // Refetch when the app returns to the foreground.
-AppState.addEventListener("change", (s) => { if (Platform.OS !== "web") focusManager.setFocused(s === "active"); });
+AppState.addEventListener("change", (s) => {
+  if (Platform.OS !== "web") focusManager.setFocused(s === "active");
+});
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({ Manrope_400Regular, Manrope_500Medium, Manrope_600SemiBold, Manrope_700Bold, Manrope_800ExtraBold, BricolageGrotesque_600SemiBold, BricolageGrotesque_700Bold, BricolageGrotesque_800ExtraBold });
+  const [fontsLoaded] = useFonts({
+    Manrope_400Regular,
+    Manrope_500Medium,
+    Manrope_600SemiBold,
+    Manrope_700Bold,
+    Manrope_800ExtraBold,
+    BricolageGrotesque_600SemiBold,
+    BricolageGrotesque_700Bold,
+    BricolageGrotesque_800ExtraBold,
+  });
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
@@ -30,7 +58,9 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const { stage, profile } = useAuth();
-  useEffect(() => { if (stage !== "loading") void SplashScreen.hideAsync(); }, [stage]);
+  useEffect(() => {
+    if (stage !== "loading") void SplashScreen.hideAsync();
+  }, [stage]);
   useNotificationRouting();
   if (stage === "loading") return <Loading />;
   const ready = stage === "ready";
@@ -39,13 +69,27 @@ function RootNavigator() {
     <ThemeScope mode={ready ? mode : "customer"}>
       <StatusBar style={ready && mode === "pro" ? "light" : "dark"} />
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Protected guard={stage === "signed_out"}><Stack.Screen name="(auth)" /></Stack.Protected>
-        <Stack.Protected guard={stage === "mfa"}><Stack.Screen name="mfa" /></Stack.Protected>
-        <Stack.Protected guard={stage === "onboarding"}><Stack.Screen name="onboarding" /></Stack.Protected>
-        <Stack.Protected guard={stage === "error"}><Stack.Screen name="auth-error" /></Stack.Protected>
-        <Stack.Protected guard={ready && mode === "customer"}><Stack.Screen name="(customer)" /></Stack.Protected>
-        <Stack.Protected guard={ready && mode === "pro"}><Stack.Screen name="pro" /></Stack.Protected>
-        <Stack.Protected guard={ready}><Stack.Screen name="security" /></Stack.Protected>
+        <Stack.Protected guard={stage === "signed_out"}>
+          <Stack.Screen name="(auth)" />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === "mfa"}>
+          <Stack.Screen name="mfa" />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === "onboarding"}>
+          <Stack.Screen name="onboarding" />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === "error"}>
+          <Stack.Screen name="auth-error" />
+        </Stack.Protected>
+        <Stack.Protected guard={ready && mode === "customer"}>
+          <Stack.Screen name="(customer)" />
+        </Stack.Protected>
+        <Stack.Protected guard={ready && mode === "pro"}>
+          <Stack.Screen name="pro" />
+        </Stack.Protected>
+        <Stack.Protected guard={ready}>
+          <Stack.Screen name="security" />
+        </Stack.Protected>
         <Stack.Screen name="legal" />
         <Stack.Screen name="no-coverage" />
         <Stack.Screen name="auth/callback" />

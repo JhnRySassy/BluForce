@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
@@ -25,7 +25,7 @@ import {
 import { AuthProvider, useAuth } from "@/providers/AuthProvider";
 import { ThemeScope } from "@/providers/ThemeProvider";
 import { useNotificationRouting } from "@/lib/push";
-import { Loading } from "@/design/kit";
+import { BootSplash } from "@/components/BootSplash";
 
 void SplashScreen.preventAutoHideAsync();
 const queryClient = new QueryClient({
@@ -58,9 +58,13 @@ export default function RootLayout() {
 
 function RootNavigator() {
   const { stage, profile } = useAuth();
+  // Hand over from the native splash to the animated one right away; keep it up for a minimum beat so it reads as intentional.
+  const [minDone, setMinDone] = useState(false);
   useEffect(() => {
-    if (stage !== "loading") void SplashScreen.hideAsync();
-  }, [stage]);
+    void SplashScreen.hideAsync();
+    const t = setTimeout(() => setMinDone(true), 1800);
+    return () => clearTimeout(t);
+  }, []);
   useNotificationRouting();
   const ready = stage === "ready";
   const mode = profile?.activeMode ?? "customer";
@@ -75,13 +79,13 @@ function RootNavigator() {
       : stage === "error" ? "/auth-error"
       : stage === "ready" ? (mode === "pro" ? "/pro" : "/")
       : null;
-    if (!target) return;
+    if (!target || !minDone) return;
     const t = setTimeout(() => {
       try { router.replace(target); } catch { /* navigator not mounted yet */ }
     }, 0);
     return () => clearTimeout(t);
-  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (stage === "loading") return <Loading />;
+  }, [stage, minDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (stage === "loading" || !minDone) return <BootSplash />;
   return (
     <ThemeScope mode={ready ? mode : "customer"}>
       <StatusBar style={ready && mode === "pro" ? "light" : "dark"} />

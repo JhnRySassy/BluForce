@@ -170,11 +170,11 @@ export default function Me() {
           [s.data ? pesoWhole(s.data.creditsCents) : "—", "credits"],
           [s.data?.tier.split(" ")[0] ?? "—", "member"],
         ].map(([v, l]) => (
-          <Card key={l} style={{ flex: 1, padding: 14 }}>
-            <T d s={22} w={700}>
+          <Card key={l} style={{ flex: 1, minWidth: 0, paddingVertical: 14, paddingHorizontal: 12, gap: 2 }}>
+            <T d s={19} w={700} lines={1}>
               {v}
             </T>
-            <T s={12} mut>
+            <T s={12} mut lines={1}>
               {l}
             </T>
           </Card>

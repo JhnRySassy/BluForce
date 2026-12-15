@@ -2,6 +2,7 @@ import { Alert, View } from "react-native";
 import { router, type Href } from "expo-router";
 import { useAuth } from "@/providers/AuthProvider";
 import { errorMessage } from "@/lib/api";
+import { account } from "@/services";
 import { useProSettings } from "@/hooks/usePro";
 import { pesoWhole, shortName } from "@/lib/format";
 import { Avatar, Lbl, Row, Screen, T, Tap } from "@/design/kit";
@@ -16,7 +17,8 @@ const box = { borderRadius: 24, backgroundColor: C.pNav, borderWidth: 1, borderC
 
 /** P7 · Pro Me (BF-T-Me) */
 export default function ProMe() {
-  const { profile, switchMode } = useAuth();
+  const { profile, switchMode, setProfile } = useAuth();
+  const addCustomer = () => Alert.alert("Create a customer profile?", "You’ll be able to book services with this same account. You’ll stay in Pro mode for now.", [{ text: "Cancel", style: "cancel" }, { text: "Create", onPress: () => void account.enableRole("customer").then(setProfile).catch((e) => Alert.alert(errorMessage(e))) }]);
   const q = useProSettings(); const s = q.data;
   const days = new Set((s?.availability ?? []).map((a) => a.weekday));
   const first = s?.availability[0];
@@ -32,13 +34,13 @@ export default function ProMe() {
         <View style={{ borderWidth: 3, borderColor: C.volt, borderRadius: 99 }}><Avatar name={profile?.fullName} uri={s?.avatarUrl ?? profile?.avatarUrl} size={58} radius={99} bg={C.infoBg} fg={C.blue} fs={22} /></View>
         <View style={{ flex: 1, gap: 4 }}>
           <T d s={26}>{shortName(profile?.fullName)}</T>
-          <View style={{ alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 99, backgroundColor: C.volt }}><T s={11} w={800} ls={0.08} c={C.night}>{profile?.proStatus === "suspended" ? "PAUSED" : "VERIFIED PRO"}</T></View>
+          <View style={{ alignSelf: "flex-start", paddingVertical: 4, paddingHorizontal: 10, borderRadius: 99, backgroundColor: C.volt }}><T s={11} w={800} ls={0.08} c={C.night}>{profile?.proStatus === "suspended" ? "PAUSED" : profile?.proStatus === "approved" ? "VERIFIED PRO" : "NOT VERIFIED YET"}</T></View>
         </View>
       </View>
-      <Tap onPress={() => void switchMode("customer").catch((e) => Alert.alert(errorMessage(e)))} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, minHeight: 64, borderRadius: 22, backgroundColor: C.white }}>
+      <Tap onPress={profile?.isCustomer ? () => void switchMode("customer").catch((e) => Alert.alert(errorMessage(e))) : addCustomer} style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, minHeight: 64, borderRadius: 22, backgroundColor: C.white }}>
         <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: C.blue }} />
         <Icon name="swap" size={20} color={C.night} />
-        <View style={{ flex: 1 }}><T w={700} c={C.night}>Switch to Customer</T><T s={12} c={C.slate}>Book services with the same account</T></View>
+        <View style={{ flex: 1 }}><T w={700} c={C.night}>{profile?.isCustomer ? "Switch to Customer" : "Also book services?"}</T><T s={12} c={C.slate}>{profile?.isCustomer ? "Book services with the same account" : "Create a customer profile on this account"}</T></View>
         <Icon name="next" size={18} color={C.night} />
       </Tap>
       <Lbl c={C.pFaint}>Verification</Lbl>

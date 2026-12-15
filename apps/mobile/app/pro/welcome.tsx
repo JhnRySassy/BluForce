@@ -1,18 +1,17 @@
 import { View } from "react-native";
 import { router } from "expo-router";
-import { Alert } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "@/providers/AuthProvider";
-import { account } from "@/services";
-import { errorMessage } from "@/lib/api";
+import { welcomeSkippedKey } from "@/lib/proFlags";
 import { Btn, Card, Lbl, Screen, Stripe, T, Tap, Top } from "@/design/kit";
 import { Ln, Need, ProTag } from "@/design/pro";
 import { C } from "@/design/tokens";
 
 /** P0 · Welcome to BLUFORCE Pro (BF-T-Welcome) */
 export default function Welcome() {
-  const { profile, switchMode, setProfile } = useAuth();
-  // "Not now" goes back to booking services: switch modes, or add Customer mode first if this account never had it.
-  const notNow = () => void (profile?.isCustomer ? switchMode("customer") : account.enableRole("customer").then(setProfile)).catch((e) => Alert.alert(errorMessage(e)));
+  const { profile } = useAuth();
+  // "Not now" lands on Pro home, locked until verified (the toggle explains why). Customer mode stays one tap away.
+  const notNow = () => { if (profile) void AsyncStorage.setItem(welcomeSkippedKey(profile.id), "1"); router.replace("/pro/home"); };
   return (
     <Screen pad={[20, 20, 28]} gap={18}>
       <Top onBack={notNow}><ProTag /></Top>

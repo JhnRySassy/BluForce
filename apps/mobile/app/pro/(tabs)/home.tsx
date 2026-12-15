@@ -27,7 +27,15 @@ export default function ProHome() {
   const [now, setNow] = useState(Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
   const suspended = d?.verificationStatus === "suspended";
+  const vs = d?.verificationStatus ?? profile?.proStatus ?? "draft";
+  const unverified = !!vs && vs !== "approved" && vs !== "suspended";
+  const lockCopy = vs === "submitted" || vs === "in_review"
+    ? { title: "Verification in review", sub: "We’re checking your documents. Usually 1–2 business days.", cta: "View status", href: "/pro/pending" }
+    : vs === "action_needed"
+    ? { title: "Fix your application", sub: "We need a few things updated before you can go online.", cta: "See what to fix", href: "/pro/rejected" }
+    : { title: "Get verified to start earning", sub: "Add your ID, NBI clearance and skills. Then you can go online and get job requests.", cta: "Start verification", href: "/pro/verify" };
   async function toggle() {
+    if (unverified) { router.push(lockCopy.href as never); return; }
     if (suspended) return;
     const next = !on; setOnline(next); setBusy(true);
     try { await pro.setStatus(next, next ? await currentPosition().catch(() => null) : null); await qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); }
@@ -41,16 +49,30 @@ export default function ProHome() {
         <View><Lbl>{greet()}</Lbl><T d s={26}>{shortName(profile?.fullName) || "Pro"}</T></View>
         <Circle icon="bell" a11y="Notifications" onPress={() => router.push("/pro/notifications")} />
       </Row>
+      {profile?.isCustomer ? (
       <Tap onPress={() => void switchMode("customer").catch((e) => Alert.alert(errorMessage(e)))} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 16, borderRadius: 999, backgroundColor: C.pNav, borderWidth: 1, borderColor: C.p3 }}>
-        <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: C.volt }} />
-        <T s={13} w={800}>PRO MODE</T><T s={13} w={700} c={C.pFaint}>· Switch to Customer</T>
-      </Tap>
+          <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: C.volt }} />
+          <T s={13} w={800}>PRO MODE</T><T s={13} w={700} c={C.pFaint}>· Switch to Customer</T>
+        </Tap>
+      ) : (
+        <View style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 8, minHeight: 44, paddingHorizontal: 16, borderRadius: 999, backgroundColor: C.pNav, borderWidth: 1, borderColor: C.p3 }}>
+          <View style={{ width: 8, height: 8, borderRadius: 99, backgroundColor: C.volt }} /><T s={13} w={800}>PRO MODE</T>
+        </View>
+      )}
       {suspended && <ErrorNote message={`Your account is paused${d?.suspendedUntil ? ` until ${time(d.suspendedUntil)}` : ""}. ${d?.suspensionReason ?? "Contact support to learn more."}`} />}
-      <Tap role="switch" a11y={on ? "You're online" : "You're offline"} onPress={toggle} disabled={busy || suspended}
-        style={{ flexDirection: "row", alignItems: "center", gap: 14, padding: 18, borderRadius: 26, backgroundColor: on ? C.go : C.p1 }}>
+      {unverified && (
+        <Card style={{ padding: 18, gap: 12, borderColor: C.volt, borderWidth: 1 }}>
+          <Row><T s={11} w={800} ls={0.1} c={C.volt}>● NOT VERIFIED YET</T></Row>
+          <T d s={20}>{lockCopy.title}</T>
+          <T s={14} c={C.pm}>{lockCopy.sub}</T>
+          <Tap onPress={() => router.push(lockCopy.href as never)} style={{ minHeight: 48, borderRadius: 999, backgroundColor: C.volt, alignItems: "center", justifyContent: "center" }}><T s={15} w={800} c={C.night}>{lockCopy.cta}</T></Tap>
+        </Card>
+      )}
+      <Tap role="switch" a11y={unverified ? "Offline. Get verified to go online" : on ? "You're online" : "You're offline"} onPress={toggle} disabled={busy || suspended}
+        style={{ flexDirection: "row", alignItems: "center", gap: 14, padding: 18, borderRadius: 26, backgroundColor: on ? C.go : C.p1, opacity: unverified ? 0.55 : 1 }}>
         <View style={{ flex: 1, gap: 2 }}>
           <T s={18} w={700}>{on ? "You're online" : "You're offline"}</T>
-          <T s={13} c="rgba(255,255,255,.85)">{on ? `Receiving jobs within ${d?.travelRadiusKm ?? 5} km` : d?.vacationMode ? "Vacation mode is on" : "Go online to get job requests"}</T>
+          <T s={13} c="rgba(255,255,255,.85)">{unverified ? "Locked until you’re verified" : on ? `Receiving jobs within ${d?.travelRadiusKm ?? 5} km` : d?.vacationMode ? "Vacation mode is on" : "Go online to get job requests"}</T>
         </View>
         <View style={{ width: 66, height: 36, borderRadius: 999, backgroundColor: on ? C.volt : C.p3 }}><View style={{ position: "absolute", top: 4, left: on ? 34 : 4, width: 28, height: 28, borderRadius: 999, backgroundColor: C.night }} /></View>
       </Tap>

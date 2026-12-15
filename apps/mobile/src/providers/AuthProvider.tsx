@@ -1,4 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { approvedSeenKey } from "@/lib/proFlags";
 import type { Session } from "@supabase/supabase-js";
 import type { ProfileDTO } from "@bluforce/shared";
 import { supabase } from "@/lib/supabase";
@@ -32,6 +34,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<ProfileDTO | null>(null);
   const [stage, setStage] = useState<AuthStage>("loading");
   const [error, setError] = useState<string | null>(null);
+  // True right after an explicit sign-in (not a restored session): a registered Pro logging in goes straight to P2.
+  const freshLogin = useRef(false);
+  const hadSession = useRef(false);
 
   const resolve = useCallback(async (s: Session | null): Promise<ProfileDTO | null> => {
     setSession(s);
@@ -41,6 +46,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!(await deviceTrust.isTrusted(s))) { setStage("verify_device"); return null; }
     try {
       const me = await api.get<ProfileDTO>("/me");
+      if (freshLogin.current && (me.proStatus === "approved" || me.proStatus === "suspended")) {
+        await AsyncStorage.setItem(approvedSeenKey(me.id), "1").catch(() => undefined);
+      }
+      freshLogin.current = false;
       setProfile(me); setError(null);
       setStage(me.fullName ? "ready" : "onboarding");
       if (me.fullName) { void registerForPush().catch(() => undefined); void registerDevice().catch(() => undefined); }
@@ -53,10 +62,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => resolve(data.session));
+    supabase.auth.getSession().then(({ data }) => { hadSession.current = !!data.session; return resolve(data.session); });
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "TOKEN_REFRESHED") { setSession(s); return; }
       if (event === "PASSWORD_RECOVERY" || authFlags.recovery) { setSession(s); return; }
+      if (event === "SIGNED_IN" && !hadSession.current) freshLogin.current = true;
+      hadSession.current = !!s;
       // Defer so we don't call Supabase inside its own callback.
       setTimeout(() => void resolve(s), 0);
     });

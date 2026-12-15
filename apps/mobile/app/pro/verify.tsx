@@ -1,4 +1,6 @@
 import { useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { welcomeSkippedKey } from "@/lib/proFlags";
 import { View } from "react-native";
 import { router, type Href } from "expo-router";
 import { useAuth } from "@/providers/AuthProvider";
@@ -46,6 +48,8 @@ export default function Verify() {
       setErr(problems?.length ? problems.join("\n") : errorMessage(e));
     } finally { setBusy(false); }
   }
+  // Progress is saved per step, so leaving is safe: Pro home keeps the "Get verified" card to pick up again.
+  const later = () => { if (profile) void AsyncStorage.setItem(welcomeSkippedKey(profile.id), "1"); router.replace("/pro/home"); };
   const submitted = a.status === "submitted" || a.status === "in_review";
   return (
     <Screen refreshing={q.isRefetching} onRefresh={() => q.refetch()} gap={20}>
@@ -77,6 +81,11 @@ export default function Verify() {
         {submitted ? <Btn kind="volt" title="View review status" onPress={() => router.replace("/pro/pending")} />
           : next ? <Btn kind="volt" title={`Continue: ${next.t}`} onPress={() => next.go && router.push(next.go)} />
           : <Btn kind="volt" title="Submit for review" loading={busy} onPress={submit} />}
+        {!submitted && (
+          <Tap onPress={later} style={{ minHeight: 48, alignItems: "center", justifyContent: "center", marginTop: 4 }}>
+            <T s={14} w={700} c={C.pm}>I’ll finish this later</T>
+          </Tap>
+        )}
       </View>
     </Screen>
   );

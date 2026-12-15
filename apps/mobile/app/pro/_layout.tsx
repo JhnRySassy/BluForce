@@ -19,6 +19,7 @@ export default function ProLayout() {
     <ThemeScope mode="pro">
       <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: C.night } }}>
         <Stack.Screen name="index" />
+        <Stack.Screen name="(tabs)" />
         <Stack.Protected guard={!working}>
           <Stack.Screen name="welcome" />
           <Stack.Screen name="verify" />
@@ -32,7 +33,6 @@ export default function ProLayout() {
         </Stack.Protected>
         <Stack.Protected guard={working}>
           <Stack.Screen name="approved" />
-          <Stack.Screen name="(tabs)" />
           <Stack.Screen name="request" options={{ animation: "slide_from_bottom", gestureEnabled: false }} />
           <Stack.Screen name="call/[id]" options={modal} />
           <Stack.Screen name="logout" options={modal} />

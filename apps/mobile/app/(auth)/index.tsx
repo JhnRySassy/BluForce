@@ -31,8 +31,8 @@ export default function Splash() {
           />
           <Btn
             kind="pline"
-            title="I already have an account"
-            onPress={() => router.push("/sign-in")}
+            title="Log in"
+            onPress={() => router.push("/log-in")}
           />
           <T s={12} c={C.plbl} center>
             Are you a technician?{" "}

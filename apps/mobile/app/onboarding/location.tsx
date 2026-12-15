@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { errorMessage } from "@/lib/api";
+import { signupIntent } from "@/lib/intent";
 import { useOnboarding } from "@/providers/OnboardingContext";
 import { account } from "@/services";
 import { LocationPicker } from "@/screens/LocationPicker";
@@ -11,7 +12,7 @@ export default function OnboardingLocation() {
   const [busy, setBusy] = useState(false);
   return (
     <LocationPicker
-      back="/onboarding/setup"
+      back={signupIntent.passwordSet ? "/onboarding/setup" : "/onboarding/password"}
       busy={busy}
       onConfirm={async (a) => {
         setBusy(true);

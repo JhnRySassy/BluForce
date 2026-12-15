@@ -1,12 +1,10 @@
 import { useState } from "react";
-import { Platform, View } from "react-native";
+import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
 import { supabase } from "@/lib/supabase";
-import { signInWithProvider } from "@/lib/oauth";
 import { signupIntent } from "@/lib/intent";
-import { Btn, ErrorNote, H, In, Lbl, Screen, T, Top } from "@/design/kit";
-import { C, F } from "@/design/tokens";
+import { Btn, ErrorNote, H, In, Lbl, Screen, T, Tap, Top } from "@/design/kit";
+import { C } from "@/design/tokens";
 
 export const toE164 = (v: string) => {
   const d = v.replace(/\D/g, "");
@@ -20,147 +18,173 @@ const pretty = (v: string) => {
   return [d.slice(0, 3), d.slice(3, 6), d.slice(6)].filter(Boolean).join(" ");
 };
 
-/** A3 · Sign in (passwordless) — BF-SignIn */
+type Mode = "mobile" | "email";
+
+/** A3 · Register with a mobile number or an email (BF-SignIn). A 6-digit code verifies it (A4). */
 export default function SignIn() {
   const { pro } = useLocalSearchParams<{ pro?: string }>();
   if (pro === "1") signupIntent.pro = true;
+  const [mode, setMode] = useState<Mode>("mobile");
   const [n, setN] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
+  const [em, setEm] = useState("");
+  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const e164 = toE164(n);
-  const ok = /^\+639\d{9}$/.test(e164);
+  const okN = /^\+639\d{9}$/.test(e164);
+  const okE = /.+@.+\..+/.test(em.trim());
+  const ok = mode === "mobile" ? okN : okE;
+
   async function send() {
-    setBusy("phone");
+    setBusy(true);
     setErr(null);
-    const { error } = await supabase.auth.signInWithOtp({ phone: e164 });
-    setBusy(null);
-    if (error) {
-      setErr(
-        /provider|sms|phone/i.test(error.message)
-          ? "SMS sign-in isn’t set up yet. Use email for now."
-          : error.message,
-      );
-      return;
-    }
-    router.push({ pathname: "/otp", params: { phone: e164 } });
-  }
-  async function oauth(p: "google" | "apple") {
-    setBusy(p);
-    setErr(null);
-    try {
-      await signInWithProvider(p);
-    } catch (e) {
-      setErr(
-        /not enabled|Unsupported provider/i.test(String((e as Error).message))
-          ? `${p === "google" ? "Google" : "Apple"} sign-in isn’t enabled yet.`
-          : (e as Error).message,
-      );
-    } finally {
-      setBusy(null);
+    if (mode === "mobile") {
+      const { error } = await supabase.auth.signInWithOtp({ phone: e164 });
+      setBusy(false);
+      if (error) {
+        setErr(
+          /provider|sms|phone/i.test(error.message)
+            ? "SMS isn’t set up yet. Use the Email tab for now."
+            : error.message,
+        );
+        return;
+      }
+      router.push({ pathname: "/otp", params: { phone: e164 } });
+    } else {
+      // Email accounts skip the code for now: next they create a password.
+      setBusy(false);
+      router.push({ pathname: "/create-account", params: { email: em.trim() } });
     }
   }
+
   return (
     <Screen bg={C.white} pad={[20, 24, 32]}>
-      <Top fallback="/" />
-      <H s={36} lh={1.02}>
-        {"What's your\nmobile number?"}
-      </H>
-      <T s={15} lh={1.55} mut>
-        We'll text a 6-digit code. No passwords to remember.
-      </T>
-      <View style={{ gap: 8 }}>
-        <Lbl>Mobile number</Lbl>
-        <View style={{ flexDirection: "row", gap: 10 }}>
-          <View
+      <Top fallback="/onboarding-intro" />
+      <View
+        accessibilityRole="tablist"
+        style={{
+          flexDirection: "row",
+          gap: 4,
+          padding: 4,
+          borderRadius: 999,
+          backgroundColor: C.line,
+        }}
+      >
+        {(
+          [
+            ["mobile", "Mobile number"],
+            ["email", "Email"],
+          ] as const
+        ).map(([k, label]) => (
+          <Tap
+            key={k}
+            role="tab"
+            a11y={label}
+            onPress={() => {
+              setMode(k);
+              setErr(null);
+            }}
             style={{
-              width: 96,
-              minHeight: 56,
-              borderRadius: 14,
-              borderWidth: 1.5,
-              borderColor: C.line2,
-              flexDirection: "row",
+              flex: 1,
+              minHeight: 48,
+              borderRadius: 999,
               alignItems: "center",
-              gap: 6,
-              paddingHorizontal: 16,
+              justifyContent: "center",
+              backgroundColor: mode === k ? C.night : "transparent",
             }}
           >
-            <T s={15} w={600}>
-              🇵🇭 +63
+            <T s={14} w={800} c={mode === k ? C.white : C.night}>
+              {label}
             </T>
-          </View>
-          <View style={{ flex: 1 }}>
-            <In
-              value={n}
-              onChangeText={(v) => setN(pretty(v))}
-              keyboardType="phone-pad"
-              autoComplete="tel"
-              textContentType="telephoneNumber"
-              accessibilityLabel="Mobile number"
-              placeholder="917 123 4567"
-              style={{ fontSize: 18, letterSpacing: 0.72 }}
-            />
+          </Tap>
+        ))}
+      </View>
+      <H s={36} lh={1.02}>
+        {mode === "mobile" ? "What's your\nmobile number?" : "What's your\nemail?"}
+      </H>
+      <T s={15} lh={1.55} mut>
+        {mode === "mobile"
+          ? "We'll send a 6-digit code to verify it. Then a quick profile and a password."
+          : "Next you'll create a password, then a quick profile."}
+      </T>
+      {mode === "mobile" ? (
+        <View style={{ gap: 8 }}>
+          <Lbl>Mobile number</Lbl>
+          <View style={{ flexDirection: "row", gap: 10 }}>
+            <View
+              style={{
+                width: 96,
+                minHeight: 56,
+                borderRadius: 14,
+                borderWidth: 1.5,
+                borderColor: C.line2,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+                paddingHorizontal: 16,
+              }}
+            >
+              <T s={15} w={600}>
+                PH +63
+              </T>
+            </View>
+            <View style={{ flex: 1 }}>
+              <In
+                value={n}
+                onChangeText={(v) => setN(pretty(v))}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                textContentType="telephoneNumber"
+                accessibilityLabel="Mobile number"
+                placeholder="917 123 4567"
+                style={{ fontSize: 18, letterSpacing: 0.72 }}
+              />
+            </View>
           </View>
         </View>
-      </View>
-      <Btn
-        title="Send code"
-        disabled={!ok}
-        loading={busy === "phone"}
-        onPress={send}
-      />
+      ) : (
+        <View style={{ gap: 8 }}>
+          <Lbl>Email</Lbl>
+          <In
+            value={em}
+            onChangeText={setEm}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            autoComplete="email"
+            textContentType="emailAddress"
+            accessibilityLabel="Email"
+            placeholder="you@email.com"
+          />
+        </View>
+      )}
+      <Btn title={mode === "mobile" ? "Send code" : "Continue"} disabled={!ok} loading={busy} onPress={send} />
       {err && <ErrorNote message={err} />}
-      {err && (
-        <Btn
-          kind="line"
-          title="Use email instead"
-          onPress={() => router.push("/email")}
-        />
-      )}
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <View style={{ flex: 1, height: 1, backgroundColor: C.line }} />
-        <T s={12} w={700} c={C.faint}>
-          OR
+      <Tap
+        role="link"
+        a11y="Already have an account? Log in"
+        onPress={() => router.push("/log-in")}
+        style={{ minHeight: 44, alignItems: "center", justifyContent: "center" }}
+      >
+        <T s={14} w={800} c={C.blue}>
+          Already have an account? Log in
         </T>
-        <View style={{ flex: 1, height: 1, backgroundColor: C.line }} />
-      </View>
-      <Btn
-        kind="line"
-        title="Continue with Google"
-        loading={busy === "google"}
-        onPress={() => oauth("google")}
-        icon={
-          <T s={18} w={800} style={{ fontFamily: F.r800 }}>
-            G
-          </T>
-        }
-      />
-      {Platform.OS !== "android" && (
-        <Btn
-          kind="line"
-          title="Continue with Apple"
-          loading={busy === "apple"}
-          onPress={() => oauth("apple")}
-          icon={<Ionicons name="logo-apple" size={19} color={C.night} />}
-        />
-      )}
+      </Tap>
       <T s={12} lh={1.6} mut center style={{ marginTop: "auto" }}>
         By continuing you agree to the{" "}
         <T
           s={12}
+          w={800}
           c={C.blue}
-          onPress={() =>
-            router.push({ pathname: "/legal", params: { tab: "0" } })
-          }
+          onPress={() => router.push({ pathname: "/legal", params: { tab: "0" } })}
         >
           Terms
         </T>{" "}
         and{" "}
         <T
           s={12}
+          w={800}
           c={C.blue}
-          onPress={() =>
-            router.push({ pathname: "/legal", params: { tab: "1" } })
-          }
+          onPress={() => router.push({ pathname: "/legal", params: { tab: "1" } })}
         >
           Privacy Policy
         </T>

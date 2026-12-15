@@ -124,11 +124,7 @@ export default function Role() {
           <Btn
             title="Continue"
             onPress={() =>
-              router.push(
-                draft.customer
-                  ? "/onboarding/permissions"
-                  : "/onboarding/setup",
-              )
+              router.push("/onboarding/permissions")
             }
           />
         ) : (

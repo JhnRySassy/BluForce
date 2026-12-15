@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -62,9 +62,26 @@ function RootNavigator() {
     if (stage !== "loading") void SplashScreen.hideAsync();
   }, [stage]);
   useNotificationRouting();
-  if (stage === "loading") return <Loading />;
   const ready = stage === "ready";
   const mode = profile?.activeMode ?? "customer";
+  // When the sign-in state changes, land on that state's home screen. Without this the navigator can keep an
+  // always-available screen (e.g. Terms & Privacy) as the focused route after the login screen is removed.
+  useEffect(() => {
+    const target =
+      stage === "signed_out" ? "/"
+      : stage === "verify_device" ? "/verify-device"
+      : stage === "onboarding" ? "/onboarding"
+      : stage === "mfa" ? "/mfa"
+      : stage === "error" ? "/auth-error"
+      : stage === "ready" ? (mode === "pro" ? "/pro" : "/")
+      : null;
+    if (!target) return;
+    const t = setTimeout(() => {
+      try { router.replace(target); } catch { /* navigator not mounted yet */ }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [stage]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (stage === "loading") return <Loading />;
   return (
     <ThemeScope mode={ready ? mode : "customer"}>
       <StatusBar style={ready && mode === "pro" ? "light" : "dark"} />
@@ -74,6 +91,9 @@ function RootNavigator() {
         </Stack.Protected>
         <Stack.Protected guard={stage === "mfa"}>
           <Stack.Screen name="mfa" />
+        </Stack.Protected>
+        <Stack.Protected guard={stage === "verify_device"}>
+          <Stack.Screen name="verify-device" />
         </Stack.Protected>
         <Stack.Protected guard={stage === "onboarding"}>
           <Stack.Screen name="onboarding" />

@@ -5,16 +5,18 @@ import { supabase } from "@/lib/supabase";
 import { api } from "@/lib/api";
 import { registerForPush } from "@/lib/push";
 import { registerDevice } from "@/lib/device";
+import { authFlags, deviceTrust } from "@/lib/deviceTrust";
 
 /**
  * loading     → restoring the saved session
  * signed_out  → auth screens
  * mfa         → signed in at aal1 but the user enrolled TOTP, so a code is required
+ * verify_device → signed in with a password on a device we haven’t verified: a one-time code is required
  * onboarding  → signed in, profile has no name yet (role → permissions → profile → location)
  * error       → signed in, but the API couldn’t load the account (shown with the reason + retry)
  * ready       → signed in and set up; `profile.activeMode` decides Customer vs Pro
  */
-export type AuthStage = "loading" | "signed_out" | "mfa" | "onboarding" | "error" | "ready";
+export type AuthStage = "loading" | "signed_out" | "mfa" | "verify_device" | "onboarding" | "error" | "ready";
 
 interface AuthValue {
   stage: AuthStage; session: Session | null; profile: ProfileDTO | null; error: string | null;
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!s) { setProfile(null); setStage("signed_out"); return null; }
     const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
     if (aal && aal.nextLevel === "aal2" && aal.currentLevel !== "aal2") { setStage("mfa"); return null; }
+    if (!(await deviceTrust.isTrusted(s))) { setStage("verify_device"); return null; }
     try {
       const me = await api.get<ProfileDTO>("/me");
       setProfile(me); setError(null);
@@ -53,7 +56,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(({ data }) => resolve(data.session));
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "TOKEN_REFRESHED") { setSession(s); return; }
-      if (event === "PASSWORD_RECOVERY") { setSession(s); return; }
+      if (event === "PASSWORD_RECOVERY" || authFlags.recovery) { setSession(s); return; }
       // Defer so we don't call Supabase inside its own callback.
       setTimeout(() => void resolve(s), 0);
     });

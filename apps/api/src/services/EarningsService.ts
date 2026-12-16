@@ -10,6 +10,7 @@ import type {
 import type { LedgerEntry } from "../domain/records";
 import { assertFound, BusinessRuleError } from "../core/errors";
 import type { Clock } from "../core/clock";
+import type { Logger } from "../core/logger";
 import type { FieldCipher } from "../core/crypto";
 import type { NotificationService } from "./NotificationService";
 import type { SettingsService } from "./SettingsService";
@@ -33,6 +34,7 @@ export class EarningsService {
     private readonly catalog?: ICatalogRepository,
     private readonly profiles?: IProfileRepository,
     private readonly due?: DueService,
+    private readonly log?: Logger,
   ) {}
 
   async summary(proId: string): Promise<EarningsDTO> {
@@ -291,7 +293,9 @@ export class EarningsService {
         "You don’t have that much available yet.",
       );
     const onHold = await this.disputes.hasOpenForPro(proId);
-    const payout = await this.ledger.createPayout({
+    // The balance is checked again inside the database, together with creating the payout and the
+    // ledger row, so two cash-outs sent at the same moment can't both spend the same balance.
+    const payout = await this.ledger.requestPayout({
       proId,
       amountCents,
       status: onHold ? "on_hold" : "requested",
@@ -304,15 +308,11 @@ export class EarningsService {
       },
       holdReason: onHold ? "Open dispute" : null,
     });
-    await this.ledger.add({
-      proId,
-      bookingId: null,
-      payoutId: payout.id,
-      kind: "payout",
-      amountCents: -amountCents,
-      availableAt: this.clock.now().toISOString(),
-      note: "Cash out",
-    });
+    if (!payout)
+      throw new BusinessRuleError(
+        "insufficient_balance",
+        "You don’t have that much available yet.",
+      );
     if (onHold) await this.notifications.notify(proId, "payout_on_hold");
     return this.payoutDTO(payout);
   }
@@ -341,13 +341,37 @@ export class EarningsService {
       await this.pros.findPayoutAccount(payout.proId),
       "Payout account",
     );
+    // Take the payout first. Only one admin can win this, so it can never be sent twice.
+    const claimed = await this.ledger.claimPayout(payout.id, adminId);
+    if (!claimed)
+      throw new BusinessRuleError(
+        "payout_not_pending",
+        "This payout was already handled.",
+      );
+    let res: Awaited<ReturnType<PayoutProvider["send"]>>;
     try {
-      const res = await this.payoutProvider.send(payout, {
+      res = await this.payoutProvider.send(payout, {
         type: account.type,
         accountName: account.accountName,
         bankName: account.bankName,
         accountNumber: this.cipher.decrypt(account.accountNumber),
       });
+    } catch (err) {
+      // The provider said no, so nothing was sent: return the money to the pro's balance.
+      await this.ledger.updatePayout(payout.id, { status: "failed" });
+      await this.ledger.add({
+        proId: payout.proId,
+        bookingId: null,
+        payoutId: payout.id,
+        kind: "payout_reversal",
+        amountCents: payout.amountCents,
+        availableAt: this.clock.now().toISOString(),
+        note: "Cash out failed — returned to balance",
+      });
+      throw err;
+    }
+    // From here the money has left. Never reverse it, even if saving the result fails.
+    try {
       const updated = await this.ledger.updatePayout(payout.id, {
         status: res.status === "sent" ? "sent" : "approved",
         providerRef: res.providerRef,
@@ -363,17 +387,14 @@ export class EarningsService {
       });
       return this.payoutDTO(updated);
     } catch (err) {
-      await this.ledger.updatePayout(payout.id, { status: "failed" });
-      await this.ledger.add({
-        proId: payout.proId,
-        bookingId: null,
-        payoutId: payout.id,
-        kind: "payout_reversal",
-        amountCents: payout.amountCents,
-        availableAt: this.clock.now().toISOString(),
-        note: "Cash out failed — returned to balance",
+      this.log?.error(
+        { err, payoutId: payout.id, providerRef: res.providerRef },
+        "payout was sent but saving the result failed; reconcile manually",
+      );
+      return this.payoutDTO({
+        ...claimed,
+        status: res.status === "sent" ? "sent" : "approved",
       });
-      throw err;
     }
   }
 

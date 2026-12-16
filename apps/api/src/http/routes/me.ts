@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Container } from "../../container";
 import { sessionOf, uid } from "../middleware/auth";
 import { param, parse } from "../middleware/errors";
+import { safeExtension, uploadPath } from "../../core/uploads";
 
 /** The signed-in user's account (profile, roles, addresses, devices, notifications). */
 export function meRoutes(c: Container): Router {
@@ -33,8 +34,7 @@ export function meRoutes(c: Container): Router {
   r.get("/summary", async (req, res) => { res.json(await c.account.summary.get(uid(req))); });
   r.post("/avatar/upload-url", async (req, res) => {
     const b = parse(z.object({ fileName: z.string().min(1).max(120) }), req.body);
-    const ext = b.fileName.split(".").pop()?.replace(/[^a-z0-9]/gi, "") || "jpg";
-    const up = await c.storage.createUploadUrl("avatars", `${uid(req)}/avatar-${Date.now()}.${ext}`);
+    const up = await c.storage.createUploadUrl("avatars", uploadPath(uid(req), safeExtension(b.fileName), "avatar-"));
     res.json({ ...up, publicUrl: c.storage.publicUrl("avatars", up.path) });
   });
   // I13 / I14 / P7i · preferences, I14 · download my data

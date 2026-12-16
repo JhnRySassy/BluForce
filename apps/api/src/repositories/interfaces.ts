@@ -314,6 +314,17 @@ export interface ILedgerRepository {
   createPayout(
     p: Omit<R.Payout, "id" | "createdAt" | "providerRef" | "approvedBy">,
   ): Promise<R.Payout>;
+  /** Atomic cash-out: balance check, payout and ledger row in one transaction. Null when the balance is too low. */
+  requestPayout(p: {
+    proId: string;
+    amountCents: number;
+    status: "requested" | "on_hold";
+    method: string;
+    accountSnapshot: Record<string, unknown>;
+    holdReason: string | null;
+  }): Promise<R.Payout | null>;
+  /** Atomically takes a pending payout for this admin. Null if it was already taken or handled. */
+  claimPayout(id: string, adminId: string): Promise<R.Payout | null>;
   findPayout(id: string): Promise<R.Payout | null>;
   updatePayout(
     id: string,
@@ -360,7 +371,7 @@ export interface IPromoRepository {
     userId: string;
     bookingId: string;
     discountCents: number;
-  }): Promise<void>;
+  }): Promise<boolean>;
   releaseRedemption(bookingId: string): Promise<void>;
   listActiveCredits(userId: string, now: Date): Promise<R.Credit[]>;
   addCredit(c: {
@@ -370,7 +381,7 @@ export interface IPromoRepository {
     createdBy: string | null;
     expiresAt: string | null;
   }): Promise<R.Credit>;
-  consumeCredit(id: string, cents: number): Promise<void>;
+  consumeCredit(id: string, userId: string, cents: number): Promise<boolean>;
   /** I20 · Promos a customer can use now. */
   listAvailable(now: Date): Promise<R.Promo[]>;
 }

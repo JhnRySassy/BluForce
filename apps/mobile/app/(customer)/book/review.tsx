@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useBookingFlow } from "@/booking/BookingFlow";
 import { useDefaultAddress } from "@/hooks/useHome";
 import { useRules } from "@/hooks/useCatalog";
-import { bookings, catalog, photos } from "@/services";
+import { account, bookings, catalog, photos } from "@/services";
 import { errorMessage } from "@/lib/api";
 import { pesoWhole, shortName, when } from "@/lib/format";
 import {
@@ -33,6 +33,11 @@ export default function Review() {
   const { data: addresses } = useDefaultAddress();
   const rules = useRules();
   const [agree, setAgree] = useState(true);
+  // Credits: on by default for online payments, off for cash. The customer can switch it either way.
+  const credits = useQuery({ queryKey: ["credits"], queryFn: () => account.credits() });
+  const availableCredits = credits.data?.totalCents ?? 0;
+  const [creditsChoice, setCreditsChoice] = useState<boolean | null>(null);
+  const useCredits = availableCredits > 0 && (creditsChoice ?? draft.method !== "cash");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const svc = useQuery({
@@ -52,6 +57,7 @@ export default function Review() {
       draft.proId,
       draft.quantity,
       draft.promoCode,
+      useCredits,
     ],
     queryFn: () =>
       bookings.quote({
@@ -59,7 +65,7 @@ export default function Review() {
         proId: draft.proId ?? undefined,
         quantity: draft.quantity,
         promoCode: draft.promoCode ?? undefined,
-        useCredits: true,
+        useCredits,
       }),
     enabled: !!draft.serviceId,
   });
@@ -86,7 +92,7 @@ export default function Review() {
         proId: draft.proId ?? undefined,
         quantity: draft.quantity,
         promoCode: draft.promoCode ?? undefined,
-        useCredits: true,
+        useCredits,
         addressId: draft.addressId,
         description: draft.description,
         photoPaths,
@@ -100,6 +106,7 @@ export default function Review() {
           "bluforce://payment",
         );
       await qc.invalidateQueries({ queryKey: ["bookings"] });
+      void qc.invalidateQueries({ queryKey: ["credits"] });
       reset();
       router.replace(`/matching/${res.booking.id}`);
     } catch (e) {
@@ -249,6 +256,20 @@ export default function Review() {
           Extra parts are quoted on site and need your approval in the app.
         </T>
       </Card>
+      {availableCredits > 0 && (
+        <Tap
+          role="checkbox"
+          a11y="Use my credits"
+          onPress={() => setCreditsChoice(!useCredits)}
+          style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}
+        >
+          <Check on={useCredits} />
+          <T s={13} lh={1.5} w={500} c={C.mute} flex>
+            Use my credits ({pesoWhole(availableCredits)} available). They lower the total
+            you pay{draft.method === "cash" ? " in cash" : ""}.
+          </T>
+        </Tap>
+      )}
       <Tap
         role="checkbox"
         a11y="I agree to the cancellation policy"

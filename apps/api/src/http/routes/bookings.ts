@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Container } from "../../container";
 import { uid } from "../middleware/auth";
 import { param, parse } from "../middleware/errors";
+import { safeExtension, uploadPath } from "../../core/uploads";
 
 /** Customer booking flow (G1–I9) plus chat and reports shared with the pro. */
 export function bookingRoutes(c: Container): Router {
@@ -13,8 +14,7 @@ export function bookingRoutes(c: Container): Router {
   r.get("/", async (req, res) => { const q = parse(BookingListQuery, req.query); res.json(await c.bookings.list(uid(req), q.scope, q.page, q.pageSize)); });
   r.post("/photos/upload-url", async (req, res) => {
     const b = parse(z.object({ fileName: z.string().min(1).max(120) }), req.body);
-    const ext = b.fileName.split(".").pop()?.replace(/[^a-z0-9]/gi, "") || "jpg";
-    res.json(await c.storage.createUploadUrl("job-photos", `${uid(req)}/${Date.now()}.${ext}`));
+    res.json(await c.storage.createUploadUrl("job-photos", uploadPath(uid(req), safeExtension(b.fileName))));
   });
   r.get("/:id", async (req, res) => { res.json(await c.bookings.get(uid(req), param(req, "id"))); });
   r.get("/:id/cancel-preview", async (req, res) => { res.json(await c.bookings.cancelPreview(uid(req), param(req, "id"))); });

@@ -1,3 +1,4 @@
+import { safeExtension, uploadPath } from "../core/uploads";
 import type { ApplicationDTO } from "@bluforce/shared";
 import type {
   IProfileRepository,
@@ -72,15 +73,9 @@ export class ProOnboardingService {
 
   async createUploadUrl(proId: string, type: DocumentType, fileName: string) {
     await this.editable(proId);
-    const ext =
-      fileName
-        .split(".")
-        .pop()
-        ?.toLowerCase()
-        .replace(/[^a-z0-9]/g, "") || "jpg";
     return this.storage.createUploadUrl(
       "pro-documents",
-      `${proId}/${type}-${Date.now()}.${ext}`,
+      uploadPath(proId, safeExtension(fileName, true), `${type}-`),
     );
   }
 

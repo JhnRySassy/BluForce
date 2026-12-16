@@ -37,6 +37,9 @@ import type { StorageService } from "../providers/storage/StorageService";
 import type { CallBridge, CallTarget } from "../providers/calls/CallBridge";
 
 /** Customer-side booking lifecycle: quote → book (G1–G4) → track (H) → confirm (H4) / cancel (I9) / reschedule. */
+/** Chat messages that carry a photo start with this (the app uses the same text). */
+const PHOTO_PREFIX = "[photo] ";
+
 export class BookingService {
   private readonly redactor = new ChatRedactor();
   private readonly calculator = new PricingCalculator();
@@ -86,6 +89,21 @@ export class BookingService {
     const owner = path.split("/")[0];
     if (path.includes("..") || (owner !== b.customerId && owner !== b.proId))
       throw new ForbiddenError("That photo isn’t part of this booking.");
+    // Only photos that belong to THIS booking: its request, before/after photos, extra-work photos,
+    // or a photo sent in its chat. Not every file the other person ever uploaded.
+    const known = new Set<string>([
+      ...(b.photoPaths ?? []),
+      ...(b.beforePhotoPaths ?? []),
+      ...(b.afterPhotoPaths ?? []),
+    ]);
+    if (!known.has(path)) {
+      const inChat = (await this.messages.list(id, 500)).some(
+        (m) => m.body === `${PHOTO_PREFIX}${path}` && this.storage.ownsPath(m.senderId, path),
+      );
+      const inExtra = (await this.bookings.listExtraWork(id)).some((e) => e.photoPath === path);
+      if (!inChat && !inExtra)
+        throw new ForbiddenError("That photo isn’t part of this booking.");
+    }
     return { url: await this.storage.createViewUrl("job-photos", path) };
   }
 
@@ -163,15 +181,47 @@ export class BookingService {
       paymentMethod: input.paymentMethod,
       variant: input.variant ?? null,
     });
-    if (quote.promo && q.discountCents > 0)
-      await this.promos.redeem({
+    // Spend the credits and record the promo. Both are checked inside the database, so two bookings
+    // placed at the same moment can't use the same credit or go past a promo's limits.
+    let creditsSpent = 0;
+    let creditsOk = true;
+    for (const c of quote.creditsToUse) {
+      if (!(await this.promos.consumeCredit(c.credit.id, customerId, c.cents))) {
+        creditsOk = false;
+        break;
+      }
+      creditsSpent += c.cents;
+    }
+    const promoOk =
+      !creditsOk ||
+      !quote.promo ||
+      q.discountCents <= 0 ||
+      (await this.promos.redeem({
         promoId: quote.promo.id,
         userId: customerId,
         bookingId: booking.id,
         discountCents: q.discountCents,
-      });
-    for (const c of quote.creditsToUse)
-      await this.promos.consumeCredit(c.credit.id, c.cents);
+      }));
+    if (!creditsOk || !promoOk) {
+      // Undo this booking and give back only the credit that was really spent.
+      const reason = creditsOk
+        ? "That promo has been fully used."
+        : "Your credits were already used.";
+      const spent = { ...booking, creditsAppliedCents: creditsSpent };
+      await this.bookings.transition(
+        booking.id,
+        booking.status,
+        "CANCELLED",
+        { id: customerId, role: "customer" },
+        reason,
+        { cancelledReason: reason, cancelledBy: customerId },
+      );
+      await this.cleanupAfterCancel(spent, 0, reason, customerId);
+      throw new BusinessRuleError(
+        creditsOk ? "promo_invalid" : "credits_unavailable",
+        `${reason} Please review your total and try again.`,
+      );
+    }
     const payment = await this.payments.charge(
       booking,
       "booking",
@@ -487,6 +537,11 @@ export class BookingService {
         "chat_closed",
         "Chat opens once a pro accepts the job.",
       );
+    if (
+      body.startsWith(PHOTO_PREFIX) &&
+      !this.storage.ownsPath(userId, body.slice(PHOTO_PREFIX.length).trim())
+    )
+      throw new ForbiddenError("Invalid photo.");
     const { text } = this.redactor.redact(body);
     const m = await this.messages.create({
       bookingId: id,

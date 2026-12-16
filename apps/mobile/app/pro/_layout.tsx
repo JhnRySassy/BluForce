@@ -35,8 +35,9 @@ export default function ProLayout() {
           <Stack.Screen name="approved" />
           <Stack.Screen name="request" options={{ animation: "slide_from_bottom", gestureEnabled: false }} />
           <Stack.Screen name="call/[id]" options={modal} />
-          <Stack.Screen name="logout" options={modal} />
         </Stack.Protected>
+        {/* Any pro can log out, including one who isn't verified yet. It must never be behind the `working` guard. */}
+        <Stack.Screen name="logout" options={modal} />
         <Stack.Screen name="payout" />
         <Stack.Screen name="help" />
       </Stack>

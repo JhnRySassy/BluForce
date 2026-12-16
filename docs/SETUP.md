@@ -388,3 +388,16 @@ npm run typecheck    # check TypeScript in all apps
 ```
 
 See also: [README.md](../README.md) for the project overview and deployment, and [ARCHITECTURE.md](ARCHITECTURE.md) for how the code is organized.
+
+---
+
+## Security hardening (run once)
+
+1. **Run the new migration.** Supabase dashboard -> **SQL Editor** -> open `supabase/migrations/20261216000001_security_hardening.sql`, paste it, **Run**.
+   It adds the safe cash-out / payout / promo / credit functions and limits uploads to images (PDF for pro documents).
+   The API needs this migration before cash-out, payout approval, promos and credits will work.
+2. **Password rules on the server.** Supabase -> **Authentication -> Sign In / Providers -> Email**: set **Minimum password length** to `8`
+   and **Password requirements** to *Lowercase, uppercase, digits and symbols*. (`config.toml` only applies to a local Supabase, not the hosted project.)
+3. **Before launch only:** in **Authentication -> URL Configuration** remove `exp://**` and every `http://localhost...` redirect URL.
+4. **Before launch only:** the mobile build must use an `https://` API address (`EXPO_PUBLIC_API_URL`).
+

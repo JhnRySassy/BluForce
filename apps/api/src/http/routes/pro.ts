@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { Container } from "../../container";
 import { uid } from "../middleware/auth";
 import { param, parse } from "../middleware/errors";
+import { safeExtension, uploadPath } from "../../core/uploads";
 
 /** BLUFORCE Pro: application (P0–P1h), status, requests, jobs, earnings and settings (P2–P7). */
 export function proRoutes(c: Container): Router {
@@ -29,8 +30,7 @@ export function proRoutes(c: Container): Router {
   r.get("/jobs", async (req, res) => { const q = parse(Pagination.extend({ scope: z.enum(["upcoming", "active", "past"]).default("active") }), req.query); res.json(await c.jobs.list(uid(req), q.scope, q.page, q.pageSize)); });
   r.post("/jobs/photos/upload-url", async (req, res) => {
     const b = parse(z.object({ fileName: z.string().min(1).max(120) }), req.body);
-    const ext = b.fileName.split(".").pop()?.replace(/[^a-z0-9]/gi, "") || "jpg";
-    res.json(await c.storage.createUploadUrl("job-photos", `${uid(req)}/${Date.now()}.${ext}`));
+    res.json(await c.storage.createUploadUrl("job-photos", uploadPath(uid(req), safeExtension(b.fileName))));
   });
   r.get("/jobs/:id", async (req, res) => { res.json(await c.jobs.get(uid(req), param(req, "id"))); });
   r.post("/jobs/:id/en-route", async (req, res) => { res.json(await c.jobs.enRoute(uid(req), param(req, "id"))); });

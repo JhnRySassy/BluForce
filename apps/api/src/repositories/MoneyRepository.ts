@@ -265,6 +265,39 @@ export class SupabaseLedgerRepository
       ),
     );
   }
+  /** Cash-out in one database transaction (balance check + payout + ledger row). Null when the balance is too low. */
+  async requestPayout(p: {
+    proId: string;
+    amountCents: number;
+    status: "requested" | "on_hold";
+    method: string;
+    accountSnapshot: Record<string, unknown>;
+    holdReason: string | null;
+  }) {
+    const rows = this.unwrap(
+      await this.db.rpc("request_payout", {
+        p_pro_id: p.proId,
+        p_amount: p.amountCents,
+        p_status: p.status,
+        p_method: p.method,
+        p_snapshot: p.accountSnapshot,
+        p_hold_reason: p.holdReason,
+      }),
+      "requesting payout",
+    ) as unknown[] | null;
+    return rows && rows.length > 0 ? toCamel<Payout>(rows[0] as never) : null;
+  }
+  /** Marks a pending payout as taken by this admin. Null if someone else already took it. */
+  async claimPayout(id: string, adminId: string) {
+    const rows = this.unwrap(
+      await this.db.rpc("claim_payout", {
+        p_payout_id: id,
+        p_approved_by: adminId,
+      }),
+      "claiming payout",
+    ) as unknown[] | null;
+    return rows && rows.length > 0 ? toCamel<Payout>(rows[0] as never) : null;
+  }
   async findPayout(id: string) {
     return (
       toCamel<Payout>(
@@ -387,10 +420,18 @@ export class SupabasePromoRepository
     userId: string;
     bookingId: string;
     discountCents: number;
-  }) {
-    this.unwrap(
-      await this.db.from("promo_redemptions").insert(toSnake(r)),
-      "redeeming promo",
+  }): Promise<boolean> {
+    // The limits are checked inside the database, in the same transaction as the insert.
+    return Boolean(
+      this.unwrap(
+        await this.db.rpc("redeem_promo", {
+          p_promo_id: r.promoId,
+          p_user_id: r.userId,
+          p_booking_id: r.bookingId,
+          p_discount_cents: r.discountCents,
+        }),
+        "redeeming promo",
+      ),
     );
   }
   async releaseRedemption(bookingId: string) {
@@ -435,21 +476,17 @@ export class SupabasePromoRepository
       ),
     );
   }
-  async consumeCredit(id: string, cents: number) {
-    const cur = toCamel<Credit>(
+  /** Spends `cents` of a credit in one statement. False when that much isn't left (spent by another booking first). */
+  async consumeCredit(id: string, userId: string, cents: number) {
+    return Boolean(
       this.unwrap(
-        await this.db.from("wallet_credits").select("*").eq("id", id).single(),
-        "loading credit",
+        await this.db.rpc("consume_credit", {
+          p_credit_id: id,
+          p_user_id: userId,
+          p_cents: cents,
+        }),
+        "consuming credit",
       ),
-    );
-    this.unwrap(
-      await this.db
-        .from("wallet_credits")
-        .update({
-          consumed_cents: Math.min(cur.amountCents, cur.consumedCents + cents),
-        })
-        .eq("id", id),
-      "consuming credit",
     );
   }
   async listAvailable(now: Date) {

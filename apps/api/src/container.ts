@@ -388,6 +388,7 @@ export class Container {
       repos.catalog,
       repos.profiles,
       this.due,
+      log,
     );
     this.account = {
       preferences: new PreferenceService(repos.profiles, this.notifications),

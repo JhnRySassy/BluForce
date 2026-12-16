@@ -22,6 +22,7 @@ export class Memory {
   payments = new Map<string, R.Payment>();
   refunds: R.Refund[] = [];
   ledger: R.LedgerEntry[] = [];
+  payouts = new Map<string, R.Payout>();
   due: R.DueEntry[] = [];
   duePayments: R.DuePayment[] = [];
   notifications: R.Notification[] = [];
@@ -325,8 +326,51 @@ export class Memory {
       list: notUsed,
       sumSince: async () => 0,
       createPayout: notUsed,
-      findPayout: notUsed,
-      updatePayout: notUsed,
+      // Runs without awaiting inside, so like the database function it can't be interleaved.
+      requestPayout: async (p) => {
+        const available = this.ledger
+          .filter((e) => e.proId === p.proId && !e.cash)
+          .reduce((sum, e) => sum + e.amountCents, 0);
+        if (p.amountCents <= 0 || p.amountCents > available) return null;
+        const payout: R.Payout = {
+          id: randomUUID(),
+          proId: p.proId,
+          amountCents: p.amountCents,
+          status: p.status,
+          method: p.method,
+          accountSnapshot: p.accountSnapshot,
+          providerRef: null,
+          approvedBy: null,
+          holdReason: p.holdReason,
+          createdAt: now(),
+        } as R.Payout;
+        this.payouts.set(payout.id, payout);
+        this.ledger.push({
+          id: this.ledger.length + 1,
+          proId: p.proId,
+          bookingId: null,
+          payoutId: payout.id,
+          kind: "payout",
+          amountCents: -p.amountCents,
+          availableAt: now(),
+          note: "Cash out",
+          createdAt: now(),
+        } as R.LedgerEntry);
+        return payout;
+      },
+      claimPayout: async (id, adminId) => {
+        const p = this.payouts.get(id);
+        if (!p || !["requested", "on_hold"].includes(p.status)) return null;
+        p.status = "approved";
+        p.approvedBy = adminId;
+        return p;
+      },
+      findPayout: async (id) => this.payouts.get(id) ?? null,
+      updatePayout: async (id, patch) => {
+        const p = { ...this.payouts.get(id)!, ...patch };
+        this.payouts.set(id, p);
+        return p;
+      },
       listPayouts: notUsed,
       listSince: async () => [],
       listForBooking: async () => [],
@@ -366,7 +410,7 @@ export class Memory {
       create: notUsed,
       setActive: notUsed,
       countRedemptions: async () => 0,
-      redeem: async () => {},
+      redeem: async () => true,
       releaseRedemption: async () => {},
       listActiveCredits: async (u) =>
         this.credits.filter(
@@ -386,9 +430,11 @@ export class Memory {
         return row;
       },
       listAvailable: async () => [],
-      consumeCredit: async (id, cents) => {
-        const c = this.credits.find((x) => x.id === id)!;
+      consumeCredit: async (id, userId, cents) => {
+        const c = this.credits.find((x) => x.id === id && x.userId === userId);
+        if (!c || cents <= 0 || c.consumedCents + cents > c.amountCents) return false;
         c.consumedCents += cents;
+        return true;
       },
     };
   }

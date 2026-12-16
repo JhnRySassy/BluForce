@@ -44,7 +44,7 @@ export function NotificationsView({ filters, fallback }: { filters: ("All" | Not
         <T d s={26} flex>Notifications</T>
       </Top>
       {filters.length > 1 && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
           {filters.map((x) => <Chip key={x} label={x} on={f === x} onPress={() => setF(x)} />)}
         </ScrollView>
       )}

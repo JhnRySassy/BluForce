@@ -66,7 +66,7 @@ export function meRoutes(c: Container): Router {
   r.post("/devices/:id/sign-out", async (req, res) => { await c.account.devices.signOut(uid(req), sessionOf(req), param(req, "id")); res.status(204).end(); });
   // I2 · Inbox and I6 · support chat
   r.get("/inbox", async (req, res) => { res.json(await c.account.inbox.conversations(uid(req), parse(z.object({ as: z.enum(["customer", "pro"]).default("customer") }), req.query).as)); });
-  r.get("/support", async (req, res) => { res.json(await c.account.inbox.supportThread(uid(req))); });
+  r.get("/support", async (req, res) => { const t = await c.account.inbox.supportThread(uid(req)); await c.account.inbox.markRead(uid(req), "support"); res.json(t); });
   r.post("/support", async (req, res) => { res.status(201).json(await c.account.inbox.sendToSupport(uid(req), parse(MessageInput, req.body).body)); });
 
   r.get("/credits", async (req, res) => {

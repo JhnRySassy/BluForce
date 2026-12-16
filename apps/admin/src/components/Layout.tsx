@@ -12,6 +12,7 @@ const NAV: {
       { to: "/", label: "Overview" },
       { to: "/bookings", label: "Bookings" },
       { to: "/disputes", label: "Disputes & reports" },
+      { to: "/support", label: "Support inbox" },
     ],
   },
   {

@@ -134,7 +134,7 @@ export interface ReferralDTO {
 }
 export interface DeviceDTO { id: string; name: string; platform: string; location: string | null; lastActiveAt: string; current: boolean }
 export interface EmergencyContactDTO { id: string; name: string; relation: string; phone: string }
-export interface ConversationDTO { bookingId: string; name: string; avatarUrl: string | null; lastMessage: string; at: string; mine: boolean }
+export interface ConversationDTO { bookingId: string; name: string; avatarUrl: string | null; lastMessage: string; at: string; mine: boolean; unread: boolean }
 export interface SupportMessageDTO { id: string; fromSupport: boolean; body: string; createdAt: string }
 export interface MeSummaryDTO { bookings: number; creditsCents: number; tier: "Member" | "Silver member" | "Gold member"; favorites: number; addresses: number; defaultMethod: string | null }
 

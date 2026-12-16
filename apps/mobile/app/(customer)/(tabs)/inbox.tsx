@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useQuery } from "@tanstack/react-query";
 import { account } from "@/services";
 import { ago, stamp } from "@/lib/format";
@@ -17,6 +17,12 @@ export default function Inbox() {
     queryKey: ["inbox", "customer"],
     queryFn: () => account.inbox("customer"),
   });
+  // Refresh whenever the tab is shown again (e.g. after reading a chat) so dots clear/appear.
+  useFocusEffect(
+    useCallback(() => {
+      void inbox.refetch();
+    }, [inbox.refetch]),
+  );
   const notifs = useQuery({
     queryKey: ["notifications"],
     queryFn: () => account.notifications(50),
@@ -109,14 +115,15 @@ export default function Inbox() {
                     {c.mine ? "You: " : ""}
                     {c.lastMessage}
                   </T>
-                  {!c.mine && (
+                  {c.unread && (
                     <View
                       style={{
                         width: 10,
                         height: 10,
                         borderRadius: 999,
-                        backgroundColor: C.blue,
+                        backgroundColor: C.red,
                       }}
+                      accessibilityLabel="Unread"
                     />
                   )}
                 </View>
@@ -159,9 +166,24 @@ export default function Inbox() {
                   </T>
                 )}
               </View>
-              <T s={13} mut lines={1}>
-                {sup ? sup.body : "Real people, 24/7. Tap to chat."}
-              </T>
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+              >
+                <T s={13} mut lines={1} flex>
+                  {sup ? sup.body : "Real people, 24/7. Tap to chat."}
+                </T>
+                {inbox.data?.supportUnread && (
+                  <View
+                    accessibilityLabel="Unread"
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 999,
+                      backgroundColor: C.red,
+                    }}
+                  />
+                )}
+              </View>
             </View>
           </Tap>
           {chats.length === 0 && (

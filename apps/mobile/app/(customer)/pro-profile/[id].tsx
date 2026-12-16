@@ -98,6 +98,7 @@ export default function ProProfile() {
             </Card>
           ))}
           {pro.reviews.length === 0 && <T s={14} mut>No reviews yet.</T>}
+          {pro.ratingCount > 3 && <Btn kind="line" title={`View all ${pro.ratingCount} reviews`} onPress={() => router.push(`/pro-reviews/${pro.id}`)} />}
         </>}
         {tab === 1 && <>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>

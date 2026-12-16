@@ -46,7 +46,7 @@ export class AccountService {
   signOutDevice(id: string) { return this.api.post<void>(`/me/devices/${id}/sign-out`); }
   signOutOthers() { return this.api.post<void>("/me/devices/sign-out-others"); }
 
-  inbox(as: "customer" | "pro") { return this.api.get<{ chats: ConversationDTO[]; support: SupportMessageDTO | null }>("/me/inbox", { as }); }
+  inbox(as: "customer" | "pro") { return this.api.get<{ chats: ConversationDTO[]; support: SupportMessageDTO | null; supportUnread: boolean }>("/me/inbox", { as }); }
   support() { return this.api.get<SupportMessageDTO[]>("/me/support"); }
   sendSupport(body: string) { return this.api.post<SupportMessageDTO[]>("/me/support", { body }); }
   notifications(pageSize = 50) { return this.api.get<Paged<NotificationDTO>>("/me/notifications", { page: 1, pageSize }); }

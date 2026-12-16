@@ -532,6 +532,74 @@ export class SupabaseDueRepository
       ),
     );
   }
+  async totals(since: Date) {
+    const rows = this.many<{
+      kind: string;
+      amountCents: number;
+      createdAt: string;
+    }>(
+      this.unwrap(
+        await this.db
+          .from("pro_due_ledger")
+          .select("kind, amount_cents, created_at"),
+        "summing cash due",
+      ),
+    );
+    const t = { owedCents: 0, collectedCents: 0 };
+    for (const e of rows) {
+      t.owedCents += e.amountCents;
+      if (e.kind !== "cash_job" && e.amountCents < 0 && new Date(e.createdAt) >= since)
+        t.collectedCents -= e.amountCents;
+    }
+    return t;
+  }
+  async listOwing() {
+    const rows = this.unwrap(
+      await this.db
+        .from("pro_due_ledger")
+        .select("pro_id, kind, amount_cents, created_at"),
+      "listing pros who owe",
+    ) as {
+      pro_id: string;
+      kind: string;
+      amount_cents: number;
+      created_at: string;
+    }[];
+    const by = new Map<
+      string,
+      { owedCents: number; cashJobs: number; oldestAt: string | null }
+    >();
+    for (const r of rows ?? []) {
+      const a = by.get(r.pro_id) ?? { owedCents: 0, cashJobs: 0, oldestAt: null };
+      a.owedCents += r.amount_cents;
+      if (r.kind === "cash_job") {
+        a.cashJobs += 1;
+        if (!a.oldestAt || r.created_at < a.oldestAt) a.oldestAt = r.created_at;
+      }
+      by.set(r.pro_id, a);
+    }
+    const owing = [...by.entries()].filter(([, a]) => a.owedCents > 0);
+    if (!owing.length) return [];
+    const profiles = this.unwrap(
+      await this.db
+        .from("profiles")
+        .select("id, full_name, phone")
+        .in(
+          "id",
+          owing.map(([id]) => id),
+        ),
+      "loading pro names",
+    ) as { id: string; full_name: string | null; phone: string | null }[];
+    const names = new Map((profiles ?? []).map((p) => [p.id, p]));
+    return owing
+      .map(([proId, a]) => ({
+        proId,
+        proName: names.get(proId)?.full_name ?? null,
+        phone: names.get(proId)?.phone ?? null,
+        ...a,
+      }))
+      .sort((x, y) => y.owedCents - x.owedCents);
+  }
   async hasCashJobEntry(bookingId: string) {
     const res = await this.db
       .from("pro_due_ledger")

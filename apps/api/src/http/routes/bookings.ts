@@ -25,7 +25,7 @@ export function bookingRoutes(c: Container): Router {
   r.post("/:id/review", async (req, res) => { res.status(201).json(await c.reviews.reviewPro(uid(req), param(req, "id"), parse(ReviewInput, req.body))); });
   r.post("/:id/call", async (req, res) => { res.json(await c.bookings.call(uid(req), param(req, "id"))); });
   r.get("/:id/photo", async (req, res) => { res.json(await c.bookings.photoUrl(uid(req), param(req, "id"), parse(z.object({ path: z.string().min(3).max(300) }), req.query).path)); });
-  r.get("/:id/messages", async (req, res) => { res.json(await c.bookings.listMessages(uid(req), param(req, "id"))); });
+  r.get("/:id/messages", async (req, res) => { const m = await c.bookings.listMessages(uid(req), param(req, "id")); await c.account.inbox.markRead(uid(req), `booking:${param(req, "id")}`); res.json(m); });
   r.post("/:id/messages", async (req, res) => { res.status(201).json(await c.bookings.sendMessage(uid(req), param(req, "id"), parse(MessageInput, req.body).body)); });
   r.post("/:id/reports", async (req, res) => { res.status(201).json(await c.disputes.open(uid(req), param(req, "id"), parse(ReportInput, req.body))); });
   return r;

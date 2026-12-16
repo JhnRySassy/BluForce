@@ -45,14 +45,22 @@ export function OverviewPage() {
       <State loading={o.isLoading} error={o.error}>
         {o.data && n && (
           <>
-            <div className="grid">
+            <div className="kpis">
               <Stat
                 label="Bookings"
                 value={o.data.bookings}
                 sub={`${o.data.byStatus.PAID ?? 0} paid · ${o.data.byStatus.CANCELLED ?? 0} cancelled`}
               />
-              <Stat label="Gross bookings" value={peso(o.data.gmvCents)} />
-              <Stat label="Live now" value={live.data?.total ?? "—"} />
+              <Stat
+                label="Gross bookings"
+                value={peso(o.data.gmvCents)}
+                sub="Total booking value"
+              />
+              <Stat
+                label="Live now"
+                value={live.data?.total ?? "—"}
+                sub="Ongoing bookings"
+              />
               <Stat
                 label="Payouts to approve"
                 value={peso(n.payoutsToApproveCents)}
@@ -60,37 +68,66 @@ export function OverviewPage() {
               />
             </div>
             <div className="card">
-              <h2 style={{ marginBottom: 8 }}>Needs attention</h2>
-              <div className="grid">
-                <Link to="/verification" className="card">
+              <div className="section-head">
+                <h2>BLUFORCE earnings</h2>
+              </div>
+              <div className="earnings">
+                <Stat
+                  className="hero"
+                  label="Total revenue"
+                  value={peso(o.data.revenueCents)}
+                  sub="Service fee + platform fee"
+                />
+                <div className="sub-grid">
+                  <Stat
+                    label="Service fee"
+                    value={peso(o.data.serviceFeeCents)}
+                    sub="Paid by customers"
+                  />
+                  <Stat
+                    label="Platform fee"
+                    value={peso(o.data.platformFeeCents)}
+                    sub="Commission from pros"
+                  />
+                  <Link to="/payments" style={{ display: "contents" }}>
+                    <Stat
+                      className="stat-link"
+                      label="Cash fees owed by pros"
+                      value={peso(o.data.cashDueOwedCents)}
+                      sub="Utang pa ng pros · tingnan kung sino →"
+                    />
+                  </Link>
+                  <Stat
+                    label="Cash fees collected"
+                    value={peso(o.data.cashDueCollectedCents)}
+                    sub="Nabayaran na (deduction o Pay now)"
+                  />
+                </div>
+              </div>
+            </div>
+            <div className="card">
+              <div className="section-head">
+                <h2>Needs attention</h2>
+              </div>
+              <div className="attention">
+                <Link to="/verification">
                   <div className="lbl">Applications waiting</div>
-                  <div className="d" style={{ fontSize: 26 }}>
-                    {n.applicationsWaiting}
-                  </div>
+                  <div className="d num">{n.applicationsWaiting}</div>
                 </Link>
-                <Link to="/disputes" className="card">
+                <Link to="/disputes">
                   <div className="lbl">Open disputes & reports</div>
-                  <div className="d" style={{ fontSize: 26 }}>
-                    {n.openDisputes}
-                  </div>
+                  <div className="d num">{n.openDisputes}</div>
                 </Link>
-                <Link to="/bookings" className="card">
+                <Link
+                  to="/bookings"
+                  className={n.unmatchedOver10Min ? "hot" : undefined}
+                >
                   <div className="lbl">Unmatched &gt; 10 min</div>
-                  <div
-                    className="d"
-                    style={{
-                      fontSize: 26,
-                      color: n.unmatchedOver10Min ? "var(--bad)" : undefined,
-                    }}
-                  >
-                    {n.unmatchedOver10Min}
-                  </div>
+                  <div className="d num">{n.unmatchedOver10Min}</div>
                 </Link>
-                <Link to="/payments" className="card">
+                <Link to="/payments">
                   <div className="lbl">Payout requests</div>
-                  <div className="d" style={{ fontSize: 26 }}>
-                    {n.payoutsToApproveCount}
-                  </div>
+                  <div className="d num">{n.payoutsToApproveCount}</div>
                 </Link>
               </div>
             </div>
@@ -98,7 +135,10 @@ export function OverviewPage() {
         )}
       </State>
       <div className="card">
-        <h2 style={{ marginBottom: 8 }}>Live bookings</h2>
+        <div className="section-head">
+          <h2>Live bookings</h2>
+          <Link to="/bookings">View all →</Link>
+        </div>
         <State
           loading={live.isLoading}
           error={live.error}

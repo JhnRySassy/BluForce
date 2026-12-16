@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { dt, peso } from "../lib/format";
-import type { AdminPayment, PageOf, Payout, Refund } from "../lib/types";
+import type { AdminPayment, PageOf, Payout, ProDue, Refund } from "../lib/types";
 import { useAuth } from "../auth/AuthProvider";
 import {
   Chips,
@@ -15,7 +15,7 @@ import {
   useAction,
 } from "../components/ui";
 
-type Tab = "payouts" | "payments" | "refunds";
+type Tab = "payouts" | "dues" | "payments" | "refunds";
 export function PaymentsPage() {
   const [tab, setTab] = useState<Tab>("payouts");
   return (
@@ -29,6 +29,7 @@ export function PaymentsPage() {
             onChange={setTab}
             options={[
               { value: "payouts", label: "Payouts" },
+              { value: "dues", label: "Cash dues" },
               { value: "payments", label: "Payments" },
               { value: "refunds", label: "Refunds" },
             ]}
@@ -37,6 +38,8 @@ export function PaymentsPage() {
       />
       {tab === "payouts" ? (
         <Payouts />
+      ) : tab === "dues" ? (
+        <Dues />
       ) : tab === "payments" ? (
         <Payments />
       ) : (
@@ -138,6 +141,54 @@ function Payouts() {
           </p>
         </Modal>
       )}
+    </div>
+  );
+}
+
+function Dues() {
+  const q = useQuery({
+    queryKey: ["dues"],
+    queryFn: () => api.get<ProDue[]>("/admin/dues"),
+    refetchInterval: 30_000,
+  });
+  const total = q.data?.reduce((s, d) => s + d.owedCents, 0) ?? 0;
+  return (
+    <div className="card">
+      <p className="mut" style={{ marginTop: 0 }}>
+        Pros na may utang sa BLUFORCE mula sa cash jobs (platform fee + service
+        fee). Nababawasan ito kapag may online earnings sila o kapag nag-Pay now.
+        {q.data?.length ? ` Total: ${peso(total)}` : ""}
+      </p>
+      <State
+        loading={q.isLoading}
+        error={q.error}
+        empty={!q.data?.length}
+      >
+        <table>
+          <thead>
+            <tr>
+              <th>Pro</th>
+              <th>Phone</th>
+              <th>Cash jobs</th>
+              <th>Oldest cash job</th>
+              <th>Owes</th>
+            </tr>
+          </thead>
+          <tbody>
+            {q.data?.map((d) => (
+              <tr key={d.proId}>
+                <td>
+                  {d.proName ?? <span className="mono">{d.proId.slice(0, 8)}</span>}
+                </td>
+                <td>{d.phone ?? "—"}</td>
+                <td>{d.cashJobs}</td>
+                <td>{d.oldestAt ? dt(d.oldestAt) : "—"}</td>
+                <td style={{ fontWeight: 800 }}>{peso(d.owedCents)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </State>
     </div>
   );
 }

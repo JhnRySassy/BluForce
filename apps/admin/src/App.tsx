@@ -18,6 +18,7 @@ import { PaymentsPage } from "./pages/Payments";
 import { ServicesPage } from "./pages/Services";
 import { PromosPage } from "./pages/Promos";
 import { ReviewsPage } from "./pages/Reviews";
+import { SupportPage } from "./pages/Support";
 import { SettingsPage } from "./pages/Settings";
 
 export function App() {
@@ -57,6 +58,7 @@ export function App() {
         <Route path="services" element={<ServicesPage />} />
         <Route path="promos" element={<PromosPage />} />
         <Route path="reviews" element={<ReviewsPage />} />
+        <Route path="support" element={<SupportPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="*" element={<p className="mut">Page not found.</p>} />
       </Route>

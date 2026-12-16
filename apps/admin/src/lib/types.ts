@@ -29,6 +29,11 @@ export interface Overview {
   bookings: number;
   byStatus: Record<string, number>;
   gmvCents: number;
+  serviceFeeCents: number;
+  platformFeeCents: number;
+  revenueCents: number;
+  cashDueOwedCents: number;
+  cashDueCollectedCents: number;
   needsAttention: {
     applicationsWaiting: number;
     openDisputes: number;
@@ -36,6 +41,14 @@ export interface Overview {
     payoutsToApproveCents: number;
     payoutsToApproveCount: number;
   };
+}
+export interface ProDue {
+  proId: string;
+  proName: string | null;
+  phone: string | null;
+  owedCents: number;
+  cashJobs: number;
+  oldestAt: string | null;
 }
 export interface AdminPayment {
   id: string;

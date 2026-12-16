@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { AdminCancelInput, AdminDecisionNote, AdminRefundInput, CreditInput, InviteMemberInput, ModerateReviewInput, Pagination, PromoInput, RequestResubmissionInput, ResolveDisputeInput, ServiceInput, SettingsInput, SuspendInput, ToggleInput, UpdateMemberInput } from "@bluforce/shared";
+import { AdminCancelInput, AdminDecisionNote, AdminRefundInput, CreditInput, InviteMemberInput, MessageInput, ModerateReviewInput, Pagination, PromoInput, RequestResubmissionInput, ResolveDisputeInput, ServiceInput, SettingsInput, SuspendInput, ToggleInput, UpdateMemberInput } from "@bluforce/shared";
 import { z } from "zod";
 import type { Container } from "../../container";
 import { can, uid } from "../middleware/auth";
@@ -24,6 +24,11 @@ export function adminRoutes(c: Container): Router {
   r.get("/disputes", can("read"), async (req, res) => { res.json(await c.disputes.list(parse(P.extend({ status: z.enum(["open", "resolved"]).optional(), type: z.enum(["dispute", "customer_report", "pro_report", "safety"]).optional() }), req.query))); });
   r.get("/disputes/:id", can("read"), async (req, res) => { res.json(await c.disputes.get(param(req, "id"))); });
   r.post("/disputes/:id/resolve", can("disputes.resolve"), async (req, res) => { res.json(await c.disputes.resolve(uid(req), param(req, "id"), parse(ResolveDisputeInput, req.body))); });
+
+  // support inbox (customer / pro "Talk to us" chats)
+  r.get("/support", can("read"), async (_req, res) => { res.json(await c.account.inbox.adminThreads()); });
+  r.get("/support/:userId", can("read"), async (req, res) => { res.json(await c.account.inbox.supportThread(param(req, "userId"))); });
+  r.post("/support/:userId/reply", can("bookings.manage"), async (req, res) => { res.status(201).json(await c.account.inbox.adminReply(uid(req), param(req, "userId"), parse(MessageInput, req.body).body)); });
 
   // verification
   r.get("/applications", can("pros.verify"), async (req, res) => { const q = parse(P, req.query); res.json(await c.admin.verification.queue(q.page, q.pageSize)); });
@@ -50,6 +55,7 @@ export function adminRoutes(c: Container): Router {
   r.get("/payments", can("read"), async (req, res) => { res.json(await c.admin.finance.listPayments(parse(P.extend({ status: z.string().optional() }), req.query))); });
   r.get("/refunds", can("read"), async (req, res) => { res.json(await c.admin.finance.listRefunds(parse(P, req.query))); });
   r.get("/payouts", can("read"), async (req, res) => { res.json(await c.admin.finance.listPayouts(parse(P.extend({ status: z.string().optional() }), req.query))); });
+  r.get("/dues", can("read"), async (_req, res) => { res.json(await c.admin.finance.listDues()); });
   r.post("/payouts/:id/approve", can("payouts.approve"), async (req, res) => { res.json(await c.earnings.approvePayout(uid(req), param(req, "id"))); });
 
   // catalog & settings

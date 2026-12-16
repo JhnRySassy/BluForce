@@ -220,6 +220,9 @@ export interface IBookingRepository {
   listAwaitingConfirmationBefore(before: Date): Promise<R.Booking[]>;
   countByStatusSince(since: Date): Promise<Record<string, number>>;
   sumGmvSince(since: Date): Promise<number>;
+  sumFeesSince(
+    since: Date,
+  ): Promise<{ serviceFeeCents: number; platformFeeCents: number }>;
 }
 
 export interface IOfferRepository {
@@ -344,6 +347,19 @@ export interface IDueRepository {
   add(e: Omit<R.DueEntry, "id" | "createdAt">): Promise<R.DueEntry>;
   /** All entries of one pro, oldest first. */
   list(proId: string): Promise<R.DueEntry[]>;
+  /** Admin: what pros still owe BLUFORCE (all time) and what was paid back since `since`. */
+  totals(since: Date): Promise<{ owedCents: number; collectedCents: number }>;
+  /** Admin: every pro who currently owes BLUFORCE, biggest due first. */
+  listOwing(): Promise<
+    {
+      proId: string;
+      proName: string | null;
+      phone: string | null;
+      owedCents: number;
+      cashJobs: number;
+      oldestAt: string | null;
+    }[]
+  >;
   hasCashJobEntry(bookingId: string): Promise<boolean>;
   createPayment(p: Omit<R.DuePayment, "id" | "createdAt">): Promise<R.DuePayment>;
   updatePayment(
@@ -515,8 +531,15 @@ export interface IReferralRepository {
   ): Promise<R.Referral>;
   markRewarded(id: string): Promise<void>;
 }
+/** When each user last opened each chat thread ("booking:<id>" / "support"). */
+export interface IChatReadRepository {
+  list(userId: string): Promise<Record<string, string>>;
+  mark(userId: string, thread: string): Promise<void>;
+}
 export interface ISupportRepository {
   list(userId: string, limit: number): Promise<R.SupportMessage[]>;
+  /** Newest message of each user's support thread, newest thread first (admin inbox). */
+  latestPerUser(limit: number): Promise<R.SupportMessage[]>;
   create(
     m: Omit<R.SupportMessage, "id" | "createdAt">,
   ): Promise<R.SupportMessage>;

@@ -202,7 +202,7 @@ export function Chip({ label, on, onPress, tall, icon, style, a11y }: { label: s
   );
 }
 export function Chips({ children, gap = 8, style, scroll }: { children: ReactNode; gap?: number; style?: StyleProp<ViewStyle>; scroll?: boolean }) {
-  if (scroll) return <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[{ gap, paddingRight: 20 }, style]}>{children}</ScrollView>;
+  if (scroll) return <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={[{ gap, paddingRight: 20 }, style]}>{children}</ScrollView>;
   return <View style={[{ flexDirection: "row", flexWrap: "wrap", gap }, style]}>{children}</View>;
 }
 

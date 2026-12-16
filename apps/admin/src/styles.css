@@ -152,6 +152,127 @@ h2 {
   gap: 14px;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
 }
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 20px;
+}
+.stat-val {
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.stat-sub {
+  font-size: 13px;
+  line-height: 1.35;
+}
+.kpis {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.section-head h2 {
+  margin: 0;
+}
+.earnings {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(260px, 1fr) 2fr;
+}
+.earnings .stat.hero {
+  background: var(--navy);
+  border-color: var(--navy);
+  color: #fff;
+  justify-content: center;
+}
+.earnings .stat.hero .lbl,
+.earnings .stat.hero .mut {
+  color: #aab3c8;
+}
+.earnings .stat.hero .stat-val {
+  font-size: 38px;
+  color: var(--volt);
+}
+.earnings .sub-grid {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.earnings .stat {
+  background: #f7f8f3;
+}
+.stat-link {
+  color: inherit;
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+.stat-link:hover {
+  text-decoration: none;
+  border-color: var(--navy);
+  transform: translateY(-1px);
+}
+.attention {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.attention a {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: #f7f8f3;
+  border: 1px solid var(--line);
+  color: var(--navy);
+  text-decoration: none;
+}
+.attention a:hover {
+  border-color: var(--navy);
+  text-decoration: none;
+}
+.attention a.hot {
+  background: var(--badbg);
+  border-color: transparent;
+}
+.attention a.hot .num {
+  color: var(--bad);
+}
+.attention .num {
+  font-size: 30px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 1100px) {
+  .kpis,
+  .attention {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .earnings {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .kpis,
+  .attention,
+  .earnings .sub-grid {
+    grid-template-columns: 1fr;
+  }
+}
 .row {
   display: flex;
   gap: 10px;

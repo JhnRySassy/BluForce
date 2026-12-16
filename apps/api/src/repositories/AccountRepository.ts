@@ -1,3 +1,4 @@
+import type { IChatReadRepository } from "./interfaces";
 import type {
   IDeviceRepository,
   IEmergencyContactRepository,
@@ -291,6 +292,22 @@ export class SupabaseSupportRepository
       ),
     );
   }
+  async latestPerUser(limit: number) {
+    const rows = this.many<SupportMessage>(
+      this.unwrap(
+        await this.db
+          .from("support_messages")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(1000),
+        "listing support threads",
+      ),
+    );
+    const seen = new Set<string>();
+    return rows
+      .filter((m) => (seen.has(m.userId) ? false : (seen.add(m.userId), true)))
+      .slice(0, limit);
+  }
   async create(m: Omit<SupportMessage, "id" | "createdAt">) {
     return toCamel<SupportMessage>(
       this.unwrap(
@@ -301,6 +318,34 @@ export class SupabaseSupportRepository
           .single(),
         "sending support message",
       ),
+    );
+  }
+}
+
+/** Inbox unread tracking: last time a user opened a chat thread. */
+export class SupabaseChatReadRepository
+  extends SupabaseRepository
+  implements IChatReadRepository
+{
+  async list(userId: string) {
+    const rows = this.unwrap(
+      await this.db
+        .from("chat_reads")
+        .select("thread, read_at")
+        .eq("user_id", userId),
+      "listing chat reads",
+    ) as { thread: string; read_at: string }[] | null;
+    return Object.fromEntries((rows ?? []).map((r) => [r.thread, r.read_at]));
+  }
+  async mark(userId: string, thread: string) {
+    this.unwrap(
+      await this.db
+        .from("chat_reads")
+        .upsert(
+          { user_id: userId, thread, read_at: new Date().toISOString() },
+          { onConflict: "user_id,thread" },
+        ),
+      "marking chat read",
     );
   }
 }

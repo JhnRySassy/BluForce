@@ -38,18 +38,18 @@ export function Stat({
   label,
   value,
   sub,
+  className,
 }: {
   label: string;
   value: ReactNode;
   sub?: ReactNode;
+  className?: string;
 }) {
   return (
-    <div className="card">
+    <div className={`card stat${className ? ` ${className}` : ""}`}>
       <div className="lbl">{label}</div>
-      <div className="d" style={{ fontSize: 30, fontWeight: 800 }}>
-        {value}
-      </div>
-      {sub && <div className="mut">{sub}</div>}
+      <div className="d stat-val">{value}</div>
+      {sub && <div className="mut stat-sub">{sub}</div>}
     </div>
   );
 }

@@ -182,7 +182,7 @@ export default function Search() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -20 }}
+        style={{ marginHorizontal: -20, flexGrow: 0 }}
         contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
       >
         {CHIPS.map(([t, k]) => (

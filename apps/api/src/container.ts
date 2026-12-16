@@ -43,6 +43,7 @@ import {
   SupabasePaymentMethodRepository,
   SupabaseReferralRepository,
   SupabaseSupportRepository,
+  SupabaseChatReadRepository,
 } from "./repositories/AccountRepository";
 import { PaymentProviderRegistry } from "./providers/payments/PaymentProvider";
 import { PayMongoProvider } from "./providers/payments/PayMongoProvider";
@@ -179,6 +180,7 @@ export class Container {
       paymentMethods: new SupabasePaymentMethodRepository(this.db),
       referrals: new SupabaseReferralRepository(this.db),
       support: new SupabaseSupportRepository(this.db),
+      chatReads: new SupabaseChatReadRepository(this.db),
     };
     this.repos = repos;
 
@@ -412,6 +414,7 @@ export class Container {
         repos.messages,
         repos.profiles,
         repos.support,
+        repos.chatReads,
       ),
       favorites: new FavoriteService(
         repos.favorites,
@@ -433,6 +436,7 @@ export class Container {
         repos.pros,
         repos.disputes,
         repos.ledger,
+        repos.due,
         this.clock,
       ),
       bookings: new AdminBookingService(
@@ -467,7 +471,7 @@ export class Container {
         this.audit,
         this.clock,
       ),
-      finance: new AdminFinanceService(repos.payments, repos.ledger),
+      finance: new AdminFinanceService(repos.payments, repos.ledger, repos.due),
       catalog: new AdminCatalogService(repos.catalog, this.audit),
       growth: new AdminGrowthService(repos.promos, this.audit),
       team: new AdminTeamService(

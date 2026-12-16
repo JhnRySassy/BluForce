@@ -110,6 +110,7 @@ export default function ProReviews() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
         contentContainerStyle={{ gap: 8 }}
       >
         {filters.map((f) => (

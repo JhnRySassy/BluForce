@@ -1,6 +1,7 @@
 import type {
   IBookingRepository,
   IDisputeRepository,
+  IDueRepository,
   ILedgerRepository,
   IProRepository,
 } from "../../repositories/interfaces";
@@ -13,6 +14,7 @@ export class AdminOverviewService {
     private readonly pros: IProRepository,
     private readonly disputes: IDisputeRepository,
     private readonly ledger: ILedgerRepository,
+    private readonly due: IDueRepository,
     private readonly clock: Clock,
   ) {}
 
@@ -21,10 +23,12 @@ export class AdminOverviewService {
     const since = new Date(now);
     if (range === "today") since.setHours(0, 0, 0, 0);
     else since.setDate(since.getDate() - (range === "7d" ? 7 : 30));
-    const [byStatus, gmv, pending, openCases, payouts, unmatched] =
+    const [byStatus, gmv, fees, cashDue, pending, openCases, payouts, unmatched] =
       await Promise.all([
         this.bookings.countByStatusSince(since),
         this.bookings.sumGmvSince(since),
+        this.bookings.sumFeesSince(since),
+        this.due.totals(since),
         this.pros.list({ page: 1, pageSize: 1, status: "submitted" }),
         this.disputes.list({ page: 1, pageSize: 1, status: "open" }),
         this.ledger.listPayouts({
@@ -39,6 +43,11 @@ export class AdminOverviewService {
       bookings: Object.values(byStatus).reduce((s, n) => s + n, 0),
       byStatus,
       gmvCents: gmv,
+      serviceFeeCents: fees.serviceFeeCents,
+      platformFeeCents: fees.platformFeeCents,
+      revenueCents: fees.serviceFeeCents + fees.platformFeeCents,
+      cashDueOwedCents: cashDue.owedCents,
+      cashDueCollectedCents: cashDue.collectedCents,
       needsAttention: {
         applicationsWaiting: pending.total,
         openDisputes: openCases.total,

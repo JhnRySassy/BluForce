@@ -217,6 +217,7 @@ export class Memory {
       listAwaitingConfirmationBefore: async () => [],
       countByStatusSince: notUsed,
       sumGmvSince: notUsed,
+      sumFeesSince: notUsed,
       countForCustomer: async (c) =>
         [...this.bookings.values()].filter((b) => b.customerId === c).length,
     };
@@ -384,6 +385,16 @@ export class Memory {
         return row;
       },
       list: async (p) => this.due.filter((e) => e.proId === p),
+      listOwing: async () => [],
+      totals: async (since) => {
+        const t = { owedCents: 0, collectedCents: 0 };
+        for (const e of this.due) {
+          t.owedCents += e.amountCents;
+          if (e.kind !== "cash_job" && e.amountCents < 0 && new Date(e.createdAt) >= since)
+            t.collectedCents -= e.amountCents;
+        }
+        return t;
+      },
       hasCashJobEntry: async (b) =>
         this.due.some((e) => e.bookingId === b && e.kind === "cash_job"),
       createPayment: async (p) => {

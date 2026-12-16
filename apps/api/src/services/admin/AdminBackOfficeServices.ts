@@ -1,6 +1,7 @@
 import type { PromoInput, ServiceInput } from "@bluforce/shared";
 import type {
   ICatalogRepository,
+  IDueRepository,
   ILedgerRepository,
   IPaymentRepository,
   IProfileRepository,
@@ -17,7 +18,11 @@ export class AdminFinanceService {
   constructor(
     private readonly payments: IPaymentRepository,
     private readonly ledger: ILedgerRepository,
+    private readonly due: IDueRepository,
   ) {}
+  listDues() {
+    return this.due.listOwing();
+  }
   listPayments(q: { page: number; pageSize: number; status?: string }) {
     return this.payments.list(q);
   }

@@ -118,7 +118,7 @@ export default function FindPro() {
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
-        style={{ marginHorizontal: -20 }}
+        style={{ marginHorizontal: -20, flexGrow: 0 }}
         contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
       >
         <Chip

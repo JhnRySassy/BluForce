@@ -220,6 +220,27 @@ export class SupabaseBookingRepository
       {},
     );
   }
+  async sumFeesSince(since: Date) {
+    const rows =
+      this.unwrap(
+        await this.db
+          .from("bookings")
+          .select("service_fee_cents, platform_fee_cents")
+          .in("status", ["COMPLETED", "PAID"])
+          .gte("created_at", since.toISOString()),
+        "summing platform revenue",
+      ) ?? [];
+    return (
+      rows as { service_fee_cents: number; platform_fee_cents: number }[]
+    ).reduce(
+      (s, r) => ({
+        serviceFeeCents: s.serviceFeeCents + r.service_fee_cents,
+        platformFeeCents: s.platformFeeCents + r.platform_fee_cents,
+      }),
+      { serviceFeeCents: 0, platformFeeCents: 0 },
+    );
+  }
+
   async sumGmvSince(since: Date) {
     const rows =
       this.unwrap(

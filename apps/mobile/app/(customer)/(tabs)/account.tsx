@@ -31,6 +31,8 @@ export default function Me() {
   });
   const [busy, setBusy] = useState(false);
   const toPro = async () => {
+    // No pro account yet → show P0 first; the account is only created on "Start verification".
+    if (!profile?.isPro) { router.push("/become-pro"); return; }
     setBusy(true);
     try {
       await switchMode("pro");

@@ -4,7 +4,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "@/providers/AuthProvider";
 import { Loading } from "@/design/kit";
 
-import { approvedSeenKey, welcomeSkippedKey } from "@/lib/proFlags";
+import { approvedSeenKey, proFlags, welcomeSkippedKey } from "@/lib/proFlags";
 
 /** Pro entry: P0 for new applicants, the checklist / Pending / Fix while in review, P1e once, then P2 Home. */
 export default function ProIndex() {
@@ -19,6 +19,7 @@ export default function ProIndex() {
     return <Redirect href={s === "approved" && !seen ? "/pro/approved" : "/pro/home"} />;
   }
   if (s === "draft") {
+    if (proFlags.startVerification) { proFlags.startVerification = false; return <Redirect href="/pro/verify" />; }
     if (skipped === null) return <Loading />;
     // "Not now" on P0 → Pro home, locked (can't go online) until verified.
     return <Redirect href={skipped ? "/pro/home" : "/pro/welcome"} />;

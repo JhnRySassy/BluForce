@@ -81,6 +81,7 @@ export function SettingsPage() {
         ),
       ),
     [["settings"], ["audit"]],
+    "Settings saved",
   );
   const [invite, setInvite] = useState<{
     email: string;
@@ -89,16 +90,19 @@ export function SettingsPage() {
   const inviteM = useAction(
     () => api.post("/admin/team", invite),
     [["team"], ["audit"]],
+    "Invitation sent",
   );
   const setRole = useAction(
     (v: { userId: string; role: AdminRole }) =>
       api.patch(`/admin/team/${v.userId}`, { role: v.role }),
     [["team"], ["audit"]],
+    "Role updated",
   );
   const [removing, setRemoving] = useState<Member | null>(null);
   const remove = useAction(
     (id: string) => api.delete(`/admin/team/${id}`),
     [["team"], ["audit"]],
+    "Team member removed",
   );
   const edit = can("catalog.edit");
   const manage = can("team.manage");

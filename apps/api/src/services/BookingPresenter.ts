@@ -62,7 +62,11 @@ export class BookingPresenter {
       id: b.id,
       code: b.code,
       status: b.status,
-      service: { id: b.serviceId, name: service?.name ?? "Service" },
+      service: {
+        id: b.serviceId,
+        name: service?.name ?? "Service",
+        checklist: service?.checklist ?? [],
+      },
       customer: {
         id: b.customerId,
         fullName:

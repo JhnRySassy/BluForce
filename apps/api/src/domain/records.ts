@@ -59,6 +59,8 @@ export interface Service {
   name: string;
   description: string;
   inclusions: string[];
+  /** Admin-managed completion checklist: what the pro confirms and the customer reviews. */
+  checklist: string[];
   basePriceCents: number | null;
   priceUnit: "job" | "unit" | "hour";
   estDuration: string;

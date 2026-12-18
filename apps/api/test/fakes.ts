@@ -217,6 +217,7 @@ export class Memory {
       listAwaitingConfirmationBefore: async () => [],
       countByStatusSince: notUsed,
       sumGmvSince: notUsed,
+      listTrendRowsSince: async () => [],
       sumFeesSince: notUsed,
       countForCustomer: async (c) =>
         [...this.bookings.values()].filter((b) => b.customerId === c).length,

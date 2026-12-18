@@ -13,6 +13,7 @@ import {
   Modal,
   PageHead,
   Pager,
+  SearchInput,
   Pill,
   State,
   useAction,
@@ -37,7 +38,7 @@ export function BookingsPage() {
   return (
     <>
       <PageHead label="W2 · Bookings" title="All bookings" />
-      <div className="row" style={{ justifyContent: "space-between" }}>
+      <div className="toolbar">
         <Chips
           value={filter}
           onChange={(v) => {
@@ -51,22 +52,25 @@ export function BookingsPage() {
             { value: "done", label: "Done" },
           ]}
         />
-        <input
-          className="in"
-          style={{ maxWidth: 260 }}
-          placeholder="Search code, e.g. BF-10423"
-          value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
-            setPage(1);
-          }}
-        />
+        <div className="spacer" style={{ flex: "1 1 260px", maxWidth: 320 }}>
+          <SearchInput
+            value={search}
+            placeholder="Search code, e.g. BF-10423"
+            width={320}
+            onChange={(v) => {
+              setSearch(v);
+              setPage(1);
+            }}
+          />
+        </div>
       </div>
       <div className="card">
         <State
           loading={q.isLoading}
           error={q.error}
           empty={!q.data?.items.length}
+          emptyTitle="No bookings found"
+          emptyHint="Try a different filter or search."
         >
           <table>
             <thead>
@@ -136,6 +140,7 @@ export function BookingDetailPage() {
   const cancel = useAction(
     () => api.post(`/admin/bookings/${id}/cancel`, { reason, refund }),
     inv,
+    "Booking cancelled",
   );
   const doRefund = useAction(
     () =>
@@ -144,10 +149,12 @@ export function BookingDetailPage() {
         reason,
       }),
     inv,
+    "Refund issued",
   );
   const reassign = useAction(
     () => api.post(`/admin/bookings/${id}/reassign`),
     inv,
+    "Finding another pro…",
   );
   const b = q.data;
   return (

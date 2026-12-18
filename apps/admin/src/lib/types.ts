@@ -34,6 +34,16 @@ export interface Overview {
   revenueCents: number;
   cashDueOwedCents: number;
   cashDueCollectedCents: number;
+  /** Daily (or hourly for "today") buckets plus the equal-length window before. */
+  trend: {
+    previous: { bookings: number; gmvCents: number; revenueCents: number };
+    series: {
+      label: string;
+      bookings: number;
+      gmvCents: number;
+      revenueCents: number;
+    }[];
+  };
   needsAttention: {
     applicationsWaiting: number;
     openDisputes: number;

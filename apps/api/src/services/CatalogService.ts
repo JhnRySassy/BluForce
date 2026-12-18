@@ -297,6 +297,7 @@ export function serviceDTO(s: Service): ServiceDTO {
     name: s.name,
     description: s.description,
     inclusions: s.inclusions,
+    checklist: s.checklist,
     basePriceCents: s.basePriceCents,
     priceUnit: s.priceUnit,
     estDuration: s.estDuration,

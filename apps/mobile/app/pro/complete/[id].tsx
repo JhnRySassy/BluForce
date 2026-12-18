@@ -21,7 +21,8 @@ export default function Complete() {
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null);
   if (isLoading || !b) return <Loading />;
-  const items = checklistFor(b.service.name);
+  // Admin-managed list per service; the built-in trade lists are only a fallback when none is set.
+  const items = b.service.checklist?.length ? b.service.checklist : checklistFor(b.service.name);
   const all = items.every((i) => checks[i]) && shots.length > 0;
   const approved = b.extraWork.filter((e) => e.status === "approved");
   async function add() {

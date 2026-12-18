@@ -13,6 +13,7 @@ import {
   State,
   useAction,
 } from "../components/ui";
+import { useConfirm } from "../components/feedback";
 
 type S = "flagged" | "published" | "hidden";
 export function ReviewsPage() {
@@ -28,7 +29,9 @@ export function ReviewsPage() {
     (v: { id: string; action: "keep" | "hide" }) =>
       api.post(`/admin/reviews/${v.id}/moderate`, { action: v.action }),
     [["reviews"]],
+    (v) => (v.action === "hide" ? "Review hidden" : "Review published"),
   );
+  const confirm = useConfirm();
   return (
     <>
       <PageHead
@@ -106,9 +109,18 @@ export function ReviewsPage() {
                         {r.status !== "hidden" && (
                           <button
                             className="btn danger"
-                            onClick={() =>
-                              moderate.mutate({ id: r.id, action: "hide" })
-                            }
+                            onClick={async () => {
+                              if (
+                                await confirm({
+                                  title: "Hide this review?",
+                                  message:
+                                    "It will no longer be visible to customers or count toward the pro’s rating.",
+                                  confirmLabel: "Hide review",
+                                  danger: true,
+                                })
+                              )
+                                moderate.mutate({ id: r.id, action: "hide" });
+                            }}
                           >
                             Hide
                           </button>

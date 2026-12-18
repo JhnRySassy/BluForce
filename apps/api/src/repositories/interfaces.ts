@@ -220,6 +220,18 @@ export interface IBookingRepository {
   listAwaitingConfirmationBefore(before: Date): Promise<R.Booking[]>;
   countByStatusSince(since: Date): Promise<Record<string, number>>;
   sumGmvSince(since: Date): Promise<number>;
+  /** Slim booking rows created since a time, for the Overview trend charts. */
+  listTrendRowsSince(
+    since: Date,
+  ): Promise<
+    {
+      createdAt: string;
+      status: string;
+      totalCents: number;
+      serviceFeeCents: number;
+      platformFeeCents: number;
+    }[]
+  >;
   sumFeesSince(
     since: Date,
   ): Promise<{ serviceFeeCents: number; platformFeeCents: number }>;

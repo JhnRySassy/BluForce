@@ -184,6 +184,7 @@ function seed(m: Memory, opts: { proOnline: boolean }) {
     name: "Aircon cleaning",
     description: "",
     inclusions: [],
+    checklist: [],
     basePriceCents: 110_000,
     priceUnit: "unit",
     estDuration: "1–2 h",

@@ -148,6 +148,7 @@ function DisputePanel({ id }: { id: string }) {
             : undefined,
       }),
     [["dispute", id], ["disputes"], ["overview"]],
+    "Dispute resolved",
   );
   const d = q.data;
   return (

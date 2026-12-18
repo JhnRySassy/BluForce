@@ -20,7 +20,7 @@ export type VerificationStatus = "draft" | "submitted" | "in_review" | "approved
 
 export interface AddressDTO { id: string; label: string; line1: string; city: string; lat: number; lng: number; notes: string | null; isDefault: boolean }
 export interface CategoryDTO { id: string; slug: string; name: string; services: ServiceDTO[] }
-export interface ServiceDTO { id: string; categoryId: string; slug: string; name: string; description: string; inclusions: string[]; basePriceCents: number | null; priceUnit: "job" | "unit" | "hour"; estDuration: string; isActive: boolean; variants?: string[]; group?: string }
+export interface ServiceDTO { id: string; categoryId: string; slug: string; name: string; description: string; inclusions: string[]; checklist?: string[]; basePriceCents: number | null; priceUnit: "job" | "unit" | "hour"; estDuration: string; isActive: boolean; variants?: string[]; group?: string }
 /** D · Service details with its rating, bookings and a recent review. */
 export interface ServiceDetailDTO extends ServiceDTO {
   ratingAvg: number; ratingCount: number; bookings: number;
@@ -45,7 +45,7 @@ export interface ProProfileDTO extends ProCardDTO {
 export interface PriceDTO { jobPriceCents: number; serviceFeeCents: number; discountCents: number; creditsAppliedCents: number; totalCents: number; platformFeeCents: number; proEarningsCents: number }
 
 export interface BookingDTO {
-  id: string; code: string; status: BookingStatus; service: { id: string; name: string };
+  id: string; code: string; status: BookingStatus; service: { id: string; name: string; checklist?: string[] };
   customer: { id: string; fullName: string | null; avatarUrl: string | null };
   pro: { id: string; fullName: string | null; avatarUrl: string | null; ratingAvg: number | null } | null;
   address: { label: string; line1: string; city: string; lat: number; lng: number };

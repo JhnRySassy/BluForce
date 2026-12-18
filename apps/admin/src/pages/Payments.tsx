@@ -3,7 +3,13 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { dt, peso } from "../lib/format";
-import type { AdminPayment, PageOf, Payout, ProDue, Refund } from "../lib/types";
+import type {
+  AdminPayment,
+  PageOf,
+  Payout,
+  ProDue,
+  Refund,
+} from "../lib/types";
 import { useAuth } from "../auth/AuthProvider";
 import {
   Chips,
@@ -62,6 +68,7 @@ function Payouts() {
   const approve = useAction(
     (id: string) => api.post(`/admin/payouts/${id}/approve`),
     [["payouts"], ["overview"]],
+    "Payout approved",
   );
   return (
     <div className="card">
@@ -156,14 +163,11 @@ function Dues() {
     <div className="card">
       <p className="mut" style={{ marginTop: 0 }}>
         Pros na may utang sa BLUFORCE mula sa cash jobs (platform fee + service
-        fee). Nababawasan ito kapag may online earnings sila o kapag nag-Pay now.
+        fee). Nababawasan ito kapag may online earnings sila o kapag nag-Pay
+        now.
         {q.data?.length ? ` Total: ${peso(total)}` : ""}
       </p>
-      <State
-        loading={q.isLoading}
-        error={q.error}
-        empty={!q.data?.length}
-      >
+      <State loading={q.isLoading} error={q.error} empty={!q.data?.length}>
         <table>
           <thead>
             <tr>
@@ -178,7 +182,9 @@ function Dues() {
             {q.data?.map((d) => (
               <tr key={d.proId}>
                 <td>
-                  {d.proName ?? <span className="mono">{d.proId.slice(0, 8)}</span>}
+                  {d.proName ?? (
+                    <span className="mono">{d.proId.slice(0, 8)}</span>
+                  )}
                 </td>
                 <td>{d.phone ?? "—"}</td>
                 <td>{d.cashJobs}</td>

@@ -297,7 +297,7 @@ export function Forbidden() {
     >
       <div
         className="notice"
-        style={{ background: "#EEF0E8", fontWeight: 600 }}
+        style={{ background: "var(--fill-2)", fontWeight: 600 }}
       >
         Signed in as <b>{session?.user.email ?? session?.user.phone}</b>
         <br />

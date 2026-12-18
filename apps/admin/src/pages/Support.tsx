@@ -51,8 +51,8 @@ export function SupportPage() {
   return (
     <>
       <PageHead label="Support" title="Support inbox" />
-      <div style={{ display: "grid", gridTemplateColumns: "340px 1fr", gap: 16 }}>
-        <div className="card">
+      <div className={`support-grid${open ? " has-open" : ""}`}>
+        <div className="card support-list">
           <State
             loading={threads.isLoading}
             error={threads.error}
@@ -68,13 +68,18 @@ export function SupportPage() {
                   textAlign: "left",
                   padding: "12px 4px",
                   border: 0,
-                  borderBottom: "1px solid #eee",
-                  background: open === t.userId ? "#f3f5ff" : "transparent",
+                  borderBottom: "1px solid var(--line-2)",
+                  background:
+                    open === t.userId ? "var(--fill-hover)" : "transparent",
                   cursor: "pointer",
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between" }}>
-                  <strong>{t.name ?? t.email ?? t.phone ?? "Unknown user"}</strong>
+                <div
+                  style={{ display: "flex", justifyContent: "space-between" }}
+                >
+                  <strong>
+                    {t.name ?? t.email ?? t.phone ?? "Unknown user"}
+                  </strong>
                   <span className="mut" style={{ fontSize: 12 }}>
                     {dt(t.at)}
                   </span>
@@ -92,11 +97,17 @@ export function SupportPage() {
             ))}
           </State>
         </div>
-        <div className="card">
+        <div className="card support-chat">
           {!open ? (
             <p className="mut">Select a conversation.</p>
           ) : (
             <>
+              <button
+                className="btn line sm back-btn"
+                onClick={() => setOpen(null)}
+              >
+                ← Inbox
+              </button>
               <h3 style={{ marginTop: 0 }}>
                 {current?.name ?? current?.email ?? "Conversation"}
                 <span className="mut" style={{ fontSize: 13, fontWeight: 400 }}>
@@ -123,8 +134,10 @@ export function SupportPage() {
                         maxWidth: "75%",
                         padding: "8px 12px",
                         borderRadius: 14,
-                        background: m.fromSupport ? "#0B1330" : "#eef0f4",
-                        color: m.fromSupport ? "#fff" : "inherit",
+                        background: m.fromSupport
+                          ? "var(--btn-bg)"
+                          : "var(--fill-2)",
+                        color: m.fromSupport ? "var(--btn-fg)" : "inherit",
                       }}
                     >
                       {m.body}

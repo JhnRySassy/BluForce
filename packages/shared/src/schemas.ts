@@ -128,6 +128,7 @@ export const ServiceInput = z.object({
   name: z.string().trim().min(2).max(80),
   description: z.string().trim().max(1000).default(""),
   inclusions: z.array(z.string().max(120)).max(20).default([]),
+  checklist: z.array(z.string().trim().min(1).max(120)).max(20).default([]),
   basePriceCents: cents.nullable(),
   priceUnit: z.enum(["job", "unit", "hour"]).default("job"),
   estDuration: z.string().max(40).default(""),

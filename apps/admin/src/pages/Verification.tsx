@@ -103,6 +103,7 @@ function ApplicationPanel({ id, onDone }: { id: string; onDone: () => void }) {
         note: note || undefined,
       }),
     inv,
+    "Pro approved",
   );
   const resubmit = useAction(
     () =>
@@ -111,6 +112,7 @@ function ApplicationPanel({ id, onDone }: { id: string; onDone: () => void }) {
         documentTypes: types,
       }),
     inv,
+    "Resubmission requested",
   );
   const a = q.data;
   const ready =

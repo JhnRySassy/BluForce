@@ -16,8 +16,11 @@ import {
   KV,
   Modal,
   PageHead,
+  DetailDrawer,
   Pager,
+  SearchInput,
   Pill,
+  Section,
   State,
   useAction,
 } from "../components/ui";
@@ -51,34 +54,51 @@ function UserActions({
   const [days, setDays] = useState("7");
   const [amount, setAmount] = useState("");
   const inv = [[kind, id], [kind === "pro" ? "pros" : "customers"]];
-  const run = useAction((a: Exclude<UserAction, null>) => {
-    switch (a) {
-      case "unsuspend":
-        return api.post(`/admin/pros/${id}/unsuspend`);
-      case "message":
-        return api.post(`/admin/users/${id}/message`, { body: text });
-      case "suspend":
-        return api.post(`/admin/pros/${id}/suspend`, {
-          reason: text,
-          days: days ? Number(days) : undefined,
-        });
-      case "warn":
-        return api.post(`/admin/pros/${id}/warn`, { note: text });
-      case "credit":
-        return api.post(`/admin/customers/${id}/credits`, {
-          amountCents: Math.round(Number(amount) * 100),
-          reason: text,
-        });
-      case "signout":
-        return api.post(`/admin/users/${id}/sign-out`);
-      case "deactivate":
-        return api.post(`/admin/users/${id}/deactivate`);
-      case "reactivate":
-        return api.post(`/admin/users/${id}/reactivate`);
-      case "delete":
-        return api.post(`/admin/users/${id}/delete`);
-    }
-  }, inv);
+  const run = useAction(
+    (a: Exclude<UserAction, null>) => {
+      switch (a) {
+        case "unsuspend":
+          return api.post(`/admin/pros/${id}/unsuspend`);
+        case "message":
+          return api.post(`/admin/users/${id}/message`, { body: text });
+        case "suspend":
+          return api.post(`/admin/pros/${id}/suspend`, {
+            reason: text,
+            days: days ? Number(days) : undefined,
+          });
+        case "warn":
+          return api.post(`/admin/pros/${id}/warn`, { note: text });
+        case "credit":
+          return api.post(`/admin/customers/${id}/credits`, {
+            amountCents: Math.round(Number(amount) * 100),
+            reason: text,
+          });
+        case "signout":
+          return api.post(`/admin/users/${id}/sign-out`);
+        case "deactivate":
+          return api.post(`/admin/users/${id}/deactivate`);
+        case "reactivate":
+          return api.post(`/admin/users/${id}/reactivate`);
+        case "delete":
+          return api.post(`/admin/users/${id}/delete`);
+      }
+    },
+    inv,
+    (a) =>
+      (
+        ({
+          unsuspend: "Suspension lifted",
+          message: "Message sent",
+          suspend: "Pro suspended",
+          warn: "Warning recorded",
+          credit: "Credit added",
+          signout: "Signed out of all devices",
+          deactivate: "Account deactivated",
+          reactivate: "Account reactivated",
+          delete: "Account deletion scheduled",
+        }) as const
+      )[a],
+  );
   const open = (a: UserAction) => {
     setText("");
     setAmount("");
@@ -227,14 +247,12 @@ export function ProsPage() {
   return (
     <>
       <PageHead label="W5 · Pros" title="Pros" />
-      <div className="row">
-        <input
-          className="in"
-          style={{ maxWidth: 260 }}
-          placeholder="Search name"
+      <div className="toolbar">
+        <SearchInput
           value={search}
-          onChange={(e) => {
-            setSearch(e.target.value);
+          placeholder="Search name"
+          onChange={(v) => {
+            setSearch(v);
             setPage(1);
           }}
         />
@@ -268,6 +286,8 @@ export function ProsPage() {
             loading={q.isLoading}
             error={q.error}
             empty={!q.data?.items.length}
+            emptyTitle="No results"
+            emptyHint="Try a different search or filter."
           >
             <table>
               <thead>
@@ -328,91 +348,116 @@ export function ProsPage() {
             )}
           </State>
         </div>
-        <div className="side-panel">
-          {sel ? (
-            <ProPanel id={sel} />
-          ) : (
-            <div className="card mut">Select a pro.</div>
-          )}
-        </div>
       </div>
+      {sel && <ProPanel id={sel} onClose={() => setSel(null)} />}
     </>
   );
 }
 
-function ProPanel({ id }: { id: string }) {
+function ProPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({
     queryKey: ["pro", id],
     queryFn: () => api.get<ProDetail>(`/admin/pros/${id}`),
   });
   const p = q.data;
+  if (!p)
+    return (
+      <DetailDrawer
+        title={q.isLoading ? "Loading…" : "Pro"}
+        tabs={[{ id: "overview", label: "Overview" }]}
+        onClose={onClose}
+      >
+        {() => (
+          <State loading={q.isLoading} error={q.error}>
+            {null}
+          </State>
+        )}
+      </DetailDrawer>
+    );
+  const suspended =
+    !!p.suspendedUntil && new Date(p.suspendedUntil) > new Date();
   return (
-    <State loading={q.isLoading} error={q.error}>
-      {p && (
-        <div
-          className="card"
-          style={{ display: "flex", flexDirection: "column", gap: 10 }}
-        >
-          <h2>{p.fullName}</h2>
-          <KV k="Phone" v={p.phone ?? "—"} />
-          <KV k="Email" v={p.email ?? "—"} />
-          <KV
-            k="Status"
-            v={
-              <Pill
-                value={p.suspendedUntil ? "suspended" : p.verificationStatus}
-              />
-            }
-          />
-          {p.suspendedUntil && (
+    <DetailDrawer
+      title={p.fullName ?? "Pro"}
+      subtitle={p.phone ?? undefined}
+      badge={
+        <Pill value={p.suspendedUntil ? "suspended" : p.verificationStatus} />
+      }
+      tabs={[
+        { id: "overview", label: "Overview" },
+        { id: "earnings", label: "Earnings" },
+        { id: "documents", label: "Documents" },
+        { id: "actions", label: "Actions" },
+      ]}
+      onClose={onClose}
+    >
+      {(tab) =>
+        tab === "overview" ? (
+          <Section title="Profile">
+            <KV k="Phone" v={p.phone ?? "—"} />
+            <KV k="Email" v={p.email ?? "—"} />
             <KV
-              k="Suspended until"
-              v={`${d(p.suspendedUntil)} — ${p.suspensionReason ?? ""}`}
+              k="Rating"
+              v={`${p.ratingAvg.toFixed(1)} · ${p.ratingCount} reviews`}
             />
-          )}
-          <KV
-            k="Rating"
-            v={`${p.ratingAvg.toFixed(1)} · ${p.ratingCount} reviews`}
-          />
-          <KV k="Completed jobs" v={p.completedJobs} />
-          <KV k="Warnings" v={p.warnings} />
-          <KV k="Available balance" v={peso(p.balance.availableCents)} />
-          <KV k="Pending" v={peso(p.balance.pendingCents)} />
-          <KV k="Earned this month" v={peso(p.earnedThisMonthCents)} />
-          <KV
-            k="Payout account"
-            v={
-              p.payoutAccount
-                ? `${p.payoutAccount.type.toUpperCase()} ••${p.payoutAccount.last4}`
-                : "Not set"
-            }
-          />
-          <div className="lbl">Documents</div>
-          {p.documents.map((doc) => (
+            <KV k="Completed jobs" v={p.completedJobs} />
+            <KV k="Warnings" v={p.warnings} />
+            {p.suspendedUntil && (
+              <KV
+                k="Suspended until"
+                v={`${d(p.suspendedUntil)} — ${p.suspensionReason ?? ""}`}
+              />
+            )}
+          </Section>
+        ) : tab === "earnings" ? (
+          <Section title="Money">
+            <KV k="Available balance" v={peso(p.balance.availableCents)} />
+            <KV k="Pending" v={peso(p.balance.pendingCents)} />
+            <KV k="Earned this month" v={peso(p.earnedThisMonthCents)} />
             <KV
-              key={doc.type}
-              k={doc.type.replace("_", " ")}
+              k="Payout account"
               v={
-                <>
-                  <Pill value={doc.status} />
-                  {doc.expiresAt && (
-                    <span className="mut"> exp {d(doc.expiresAt)}</span>
-                  )}
-                </>
+                p.payoutAccount
+                  ? `${p.payoutAccount.type.toUpperCase()} ••${p.payoutAccount.last4}`
+                  : "Not set"
               }
             />
-          ))}
-          <UserActions
-            id={p.userId}
-            kind="pro"
-            status="active"
-            suspended={
-              !!p.suspendedUntil && new Date(p.suspendedUntil) > new Date()
-            }
-          />
-        </div>
-      )}
-    </State>
+          </Section>
+        ) : tab === "documents" ? (
+          <Section title="Verification documents">
+            {p.documents.length === 0 && (
+              <div className="mut">No documents uploaded.</div>
+            )}
+            {p.documents.map((doc) => (
+              <KV
+                key={doc.type}
+                k={doc.type.replace("_", " ")}
+                v={
+                  <>
+                    <Pill value={doc.status} />
+                    {doc.expiresAt && (
+                      <span className="mut"> exp {d(doc.expiresAt)}</span>
+                    )}
+                  </>
+                }
+              />
+            ))}
+          </Section>
+        ) : (
+          <Section
+            title="Actions"
+            hint="Every action is recorded in the audit log."
+          >
+            <UserActions
+              id={p.userId}
+              kind="pro"
+              status="active"
+              suspended={suspended}
+            />
+          </Section>
+        )
+      }
+    </DetailDrawer>
   );
 }
 
@@ -432,22 +477,25 @@ export function CustomersPage() {
   return (
     <>
       <PageHead label="W6 · Customers" title="Customers" />
-      <input
-        className="in"
-        style={{ maxWidth: 300 }}
-        placeholder="Search name, email or phone"
-        value={search}
-        onChange={(e) => {
-          setSearch(e.target.value);
-          setPage(1);
-        }}
-      />
+      <div className="toolbar">
+        <SearchInput
+          value={search}
+          width={340}
+          placeholder="Search name, email or phone"
+          onChange={(v) => {
+            setSearch(v);
+            setPage(1);
+          }}
+        />
+      </div>
       <div className="split">
         <div className="grow card">
           <State
             loading={q.isLoading}
             error={q.error}
             empty={!q.data?.items.length}
+            emptyTitle="No results"
+            emptyHint="Try a different search or filter."
           >
             <table>
               <thead>
@@ -487,52 +535,78 @@ export function CustomersPage() {
             )}
           </State>
         </div>
-        <div className="side-panel">
-          {sel ? (
-            <CustomerPanel id={sel} />
-          ) : (
-            <div className="card mut">Select a customer.</div>
-          )}
-        </div>
       </div>
+      {sel && <CustomerPanel id={sel} onClose={() => setSel(null)} />}
     </>
   );
 }
 
-function CustomerPanel({ id }: { id: string }) {
+function CustomerPanel({ id, onClose }: { id: string; onClose: () => void }) {
   const q = useQuery({
     queryKey: ["customer", id],
     queryFn: () => api.get<CustomerDetail>(`/admin/customers/${id}`),
   });
   const c = q.data;
+  if (!c)
+    return (
+      <DetailDrawer
+        title={q.isLoading ? "Loading…" : "Customer"}
+        tabs={[{ id: "overview", label: "Overview" }]}
+        onClose={onClose}
+      >
+        {() => (
+          <State loading={q.isLoading} error={q.error}>
+            {null}
+          </State>
+        )}
+      </DetailDrawer>
+    );
   return (
-    <State loading={q.isLoading} error={q.error}>
-      {c && (
-        <div
-          className="card"
-          style={{ display: "flex", flexDirection: "column", gap: 10 }}
-        >
-          <h2>{c.fullName ?? "Customer"}</h2>
-          <KV k="Email" v={c.email ?? "—"} />
-          <KV k="Phone" v={c.phone ?? "—"} />
-          <KV k="Status" v={<Pill value={c.status} />} />
-          <KV k="Credits" v={peso(c.creditsCents)} />
-          <KV k="Bookings" v={c.bookingCount} />
-          <div className="lbl">Recent bookings</div>
-          {c.bookings.map((b) => (
-            <KV
-              key={b.id}
-              k={<Link to={`/bookings/${b.id}`}>{b.code}</Link>}
-              v={
-                <>
-                  <Pill value={b.status} /> {peso(b.totalCents)}
-                </>
-              }
-            />
-          ))}
-          <UserActions id={c.id} kind="customer" status={c.status} />
-        </div>
-      )}
-    </State>
+    <DetailDrawer
+      title={c.fullName ?? "Customer"}
+      subtitle={c.email ?? c.phone ?? undefined}
+      badge={<Pill value={c.status} />}
+      tabs={[
+        { id: "overview", label: "Overview" },
+        { id: "bookings", label: `Bookings (${c.bookingCount})` },
+        { id: "actions", label: "Actions" },
+      ]}
+      onClose={onClose}
+    >
+      {(tab) =>
+        tab === "overview" ? (
+          <Section title="Profile">
+            <KV k="Email" v={c.email ?? "—"} />
+            <KV k="Phone" v={c.phone ?? "—"} />
+            <KV k="Credits" v={peso(c.creditsCents)} />
+            <KV k="Bookings" v={c.bookingCount} />
+          </Section>
+        ) : tab === "bookings" ? (
+          <Section title="Recent bookings">
+            {c.bookings.length === 0 && (
+              <div className="mut">No bookings yet.</div>
+            )}
+            {c.bookings.map((b) => (
+              <KV
+                key={b.id}
+                k={<Link to={`/bookings/${b.id}`}>{b.code}</Link>}
+                v={
+                  <>
+                    <Pill value={b.status} /> {peso(b.totalCents)}
+                  </>
+                }
+              />
+            ))}
+          </Section>
+        ) : (
+          <Section
+            title="Actions"
+            hint="Every action is recorded in the audit log."
+          >
+            <UserActions id={c.id} kind="customer" status={c.status} />
+          </Section>
+        )
+      }
+    </DetailDrawer>
   );
 }

@@ -241,6 +241,35 @@ export class SupabaseBookingRepository
     );
   }
 
+  async listTrendRowsSince(since: Date) {
+    const rows =
+      this.unwrap(
+        await this.db
+          .from("bookings")
+          .select(
+            "created_at, status, total_cents, service_fee_cents, platform_fee_cents",
+          )
+          .gte("created_at", since.toISOString())
+          .order("created_at", { ascending: true })
+          .range(0, 19_999),
+        "loading booking trend",
+      ) ?? [];
+    return (
+      rows as {
+        created_at: string;
+        status: string;
+        total_cents: number;
+        service_fee_cents: number;
+        platform_fee_cents: number;
+      }[]
+    ).map((r) => ({
+      createdAt: r.created_at,
+      status: r.status,
+      totalCents: r.total_cents,
+      serviceFeeCents: r.service_fee_cents,
+      platformFeeCents: r.platform_fee_cents,
+    }));
+  }
   async sumGmvSince(since: Date) {
     const rows =
       this.unwrap(

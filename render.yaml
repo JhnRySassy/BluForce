@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: bluforce-api
+    runtime: docker
+    region: singapore
+    plan: free
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      # TESTING: the Dockerfile sets NODE_ENV=production, which refuses mock payments.
+      # Before launch: set NODE_ENV=production, PAYMENTS_PROVIDER=paymongo and add the PayMongo keys.
+      - key: NODE_ENV
+        value: development
+      - key: PAYMENTS_PROVIDER
+        value: mock
+      - key: ADMIN_REQUIRE_MFA
+        value: "true"
+      - key: CALL_MODE
+        value: hotline
+      - key: SUPPORT_PHONE
+        value: "+63280000000"
+      # Run background jobs on exactly one instance.
+      - key: RUN_JOBS
+        value: "true"
+      - key: LOG_LEVEL
+        value: info
+      # Secrets: Render asks for these when you create the service.
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: DATA_ENCRYPTION_KEY
+        sync: false
+      # Comma-separated admin origins, e.g. https://bluforce-admin.vercel.app
+      - key: CORS_ORIGINS
+        sync: false

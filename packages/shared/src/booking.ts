@@ -68,15 +68,17 @@ const TRANSITIONS: Record<BookingStatus, readonly Rule[]> = {
   ],
   RESCHEDULE_REQUESTED: [
     { to: "ACCEPTED", by: ["pro", "customer", "system"] },
+    { to: "MATCHING", by: ["admin", "system"] },
     { to: "CANCELLED", by: ["customer", "pro", "admin"] },
   ],
   EN_ROUTE: [
     { to: "ARRIVED", by: ["pro"] },
-    { to: "MATCHING", by: ["admin"] },
+    { to: "MATCHING", by: ["admin", "system"] },
     { to: "CANCELLED", by: ["customer", "pro", "admin"] },
   ],
   ARRIVED: [
     { to: "IN_PROGRESS", by: ["pro"] },
+    { to: "DISPUTED", by: ["customer", "admin"] },
     { to: "CANCELLED", by: ["pro", "admin"] },
   ],
   IN_PROGRESS: [
@@ -85,7 +87,7 @@ const TRANSITIONS: Record<BookingStatus, readonly Rule[]> = {
     { to: "DISPUTED", by: ["customer", "pro", "admin"] },
   ],
   EXTRA_WORK_PENDING: [
-    { to: "IN_PROGRESS", by: ["customer", "pro", "admin"] },
+    { to: "IN_PROGRESS", by: ["customer", "pro", "admin", "system"] },
     { to: "DISPUTED", by: ["customer", "admin"] },
   ],
   AWAITING_CONFIRMATION: [

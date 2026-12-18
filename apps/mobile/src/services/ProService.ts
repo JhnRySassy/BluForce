@@ -31,6 +31,7 @@ export class ProService {
   start(id: string, startCode: string) { return this.api.post<BookingDTO>(`/pro/jobs/${id}/start`, { startCode }); }
   beforePhotos(id: string, photoPaths: string[]) { return this.api.post<BookingDTO>(`/pro/jobs/${id}/before-photos`, { photoPaths }); }
   extraWork(id: string, input: { description: string; amountCents: number; note?: string; photoPath?: string }) { return this.api.post<BookingDTO>(`/pro/jobs/${id}/extra-work`, input); }
+  withdrawExtraWork(id: string) { return this.api.post<BookingDTO>(`/pro/jobs/${id}/extra-work/withdraw`); }
   complete(id: string, afterPhotoPaths: string[], checklist: string[]) { return this.api.post<BookingDTO>(`/pro/jobs/${id}/complete`, { afterPhotoPaths, checklist }); }
   cancel(id: string, reason: string) { return this.api.post<void>(`/pro/jobs/${id}/cancel`, { reason }); }
   decideReschedule(id: string, accept: boolean) { return this.api.post<BookingDTO>(`/pro/jobs/${id}/reschedule/decision`, { accept }); }

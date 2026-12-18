@@ -3,7 +3,7 @@ import pino from "pino";
 import { PricingCalculator } from "@bluforce/shared";
 import { Memory } from "./fakes";
 import { EventBus } from "../src/core/events";
-import { SystemClock } from "../src/core/clock";
+import { SystemClock, type Clock } from "../src/core/clock";
 import { AuditService } from "../src/services/AuditService";
 import { SettingsService } from "../src/services/SettingsService";
 import { NotificationService } from "../src/services/NotificationService";
@@ -30,8 +30,18 @@ const PRO = "22222222-2222-4222-8222-222222222222";
 const SERVICE = "33333333-3333-4333-8333-333333333333";
 const ADDRESS = "44444444-4444-4444-8444-444444444444";
 
-function build(m: Memory) {
-  const clock = new SystemClock();
+/** A clock the tests can move forward. */
+class TestClock implements Clock {
+  offsetMs = 0;
+  now() {
+    return new Date(Date.now() + this.offsetMs);
+  }
+  advanceMinutes(n: number) {
+    this.offsetMs += n * 60_000;
+  }
+}
+
+function build(m: Memory, clock: Clock = new SystemClock()) {
   const events = new EventBus(log);
   const audit = new AuditService({
     record: async () => {},
@@ -138,6 +148,7 @@ function build(m: Memory) {
     presenter,
     notifications,
     storage,
+    clock,
   );
   events.on("payment.succeeded", async (e) => {
     if (e.purpose === "booking") await matching.start(e.bookingId);
@@ -275,7 +286,8 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
     await jobs.requestExtraWork(PRO, booking.id, "Replace capacitor", 65_000);
     const req = m.extra[0]!;
     await bookings.decideExtraWork(CUSTOMER, booking.id, req.id, true);
-    await jobs.complete(PRO, booking.id, []);
+    await expect(jobs.complete(PRO, booking.id, [])).rejects.toThrow(/after photo/);
+    await jobs.complete(PRO, booking.id, [`${PRO}/after.jpg`]);
     const done = await bookings.confirmCompletion(CUSTOMER, booking.id);
 
     expect(done.status).toBe("PAID");
@@ -325,7 +337,8 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
 
   it("refunds the customer minus the late fee when cancelling after a pro accepted", async () => {
     seed(m, { proOnline: true });
-    const { bookings, jobs } = build(m);
+    const clock = new TestClock();
+    const { bookings, jobs } = build(m, clock);
     const { booking } = await bookings.create(CUSTOMER, {
       serviceId: SERVICE,
       quantity: 1,
@@ -337,6 +350,7 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
     });
     const [offer] = await jobs.listOffers(PRO);
     await jobs.accept(PRO, offer!.id);
+    clock.advanceMinutes(6); // past the free-cancel grace
     const cancelled = await bookings.cancel(
       CUSTOMER,
       booking.id,
@@ -363,5 +377,116 @@ describe("booking flow (customer ↔ pro ↔ settlement)", () => {
         useCredits: true,
       }),
     ).rejects.toThrow(/don’t serve/);
+  });
+
+  async function bookAndAccept(
+    m: Memory,
+    opts: { method?: "card" | "cash"; scheduledAt?: string; clock?: Clock; key?: string } = {},
+  ) {
+    seed(m, { proOnline: true });
+    const svc = build(m, opts.clock);
+    const { booking } = await svc.bookings.create(CUSTOMER, {
+      serviceId: SERVICE,
+      quantity: 1,
+      addressId: ADDRESS,
+      description: "Cleaning",
+      photoPaths: [],
+      paymentMethod: opts.method ?? "card",
+      useCredits: true,
+      scheduledAt: opts.scheduledAt,
+      idempotencyKey: opts.key,
+    });
+    const [offer] = await svc.jobs.listOffers(PRO);
+    await svc.jobs.accept(PRO, offer!.id);
+    return { ...svc, booking };
+  }
+
+  it("locks the start code after too many wrong tries", async () => {
+    const { jobs, booking } = await bookAndAccept(m);
+    await jobs.enRoute(PRO, booking.id);
+    await jobs.arrive(PRO, booking.id);
+    for (let i = 0; i < 4; i++)
+      await expect(jobs.start(PRO, booking.id, "0000")).rejects.toThrow(/tries left/);
+    await expect(jobs.start(PRO, booking.id, "0000")).rejects.toThrow(/Too many/);
+    // even the right code is refused while locked
+    await expect(jobs.start(PRO, booking.id, "4821")).rejects.toThrow(/Too many/);
+  });
+
+  it("returns the same booking when the same idempotency key is sent twice", async () => {
+    seed(m, { proOnline: true });
+    const { bookings } = build(m);
+    const input = {
+      serviceId: SERVICE, quantity: 1, addressId: ADDRESS, description: "Cleaning",
+      photoPaths: [], paymentMethod: "card" as const, useCredits: true,
+      idempotencyKey: "retry-key-0001",
+    };
+    const a = await bookings.create(CUSTOMER, input);
+    const b = await bookings.create(CUSTOMER, input);
+    expect(b.booking.id).toBe(a.booking.id);
+    expect(m.bookings.size).toBe(1);
+  });
+
+  it("cancels a booking that was never paid after 15 minutes", async () => {
+    const clock = new TestClock();
+    const { bookings, booking } = await bookAndAccept(m, { method: "cash", clock });
+    // pretend the checkout was abandoned
+    m.bookings.set(booking.id, { ...m.bookings.get(booking.id)!, status: "REQUESTED", proId: null });
+    expect(await bookings.expireUnpaid()).toBe(0);
+    clock.advanceMinutes(16);
+    expect(await bookings.expireUnpaid()).toBe(1);
+    expect(m.bookings.get(booking.id)!.status).toBe("CANCELLED");
+  });
+
+  it("declines extra work the customer never answers, and lets the pro withdraw it", async () => {
+    const clock = new TestClock();
+    const { bookings, jobs, booking } = await bookAndAccept(m, { clock });
+    await jobs.enRoute(PRO, booking.id);
+    await jobs.arrive(PRO, booking.id);
+    await jobs.start(PRO, booking.id, "4821");
+    await jobs.requestExtraWork(PRO, booking.id, "Replace capacitor", 65_000);
+    clock.advanceMinutes(121);
+    expect(await bookings.expireStaleExtraWork()).toBe(1);
+    expect(m.bookings.get(booking.id)!.status).toBe("IN_PROGRESS");
+    expect(m.extra[0]!.status).toBe("declined");
+    await jobs.requestExtraWork(PRO, booking.id, "Replace fan motor", 30_000);
+    await jobs.withdrawExtraWork(PRO, booking.id);
+    expect(m.bookings.get(booking.id)!.status).toBe("IN_PROGRESS");
+    expect(m.extra[1]!.status).toBe("declined");
+  });
+
+  it("refuses extra work bigger than the original job", async () => {
+    const { jobs, booking } = await bookAndAccept(m);
+    await jobs.enRoute(PRO, booking.id);
+    await jobs.arrive(PRO, booking.id);
+    await jobs.start(PRO, booking.id, "4821");
+    await expect(
+      jobs.requestExtraWork(PRO, booking.id, "Whole new unit", 500_000),
+    ).rejects.toThrow(/more than the original/);
+  });
+
+  it("lets the customer withdraw a time change, and drops one the pro ignores", async () => {
+    const clock = new TestClock();
+    const { bookings, booking } = await bookAndAccept(m, { clock });
+    const when = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    await bookings.requestReschedule(CUSTOMER, booking.id, when);
+    await expect(bookings.requestReschedule(CUSTOMER, booking.id, when)).rejects.toThrow(/already asked/);
+    await bookings.withdrawReschedule(CUSTOMER, booking.id);
+    expect(m.bookings.get(booking.id)!.status).toBe("ACCEPTED");
+    await bookings.requestReschedule(CUSTOMER, booking.id, when);
+    clock.advanceMinutes(13 * 60);
+    expect(await bookings.expireStaleReschedules()).toBe(1);
+    expect(m.bookings.get(booking.id)!.status).toBe("ACCEPTED");
+  });
+
+  it("won't let a pro start driving for a job booked days away", async () => {
+    const when = new Date(Date.now() + 3 * 86_400_000).toISOString();
+    const { jobs, booking } = await bookAndAccept(m, { scheduledAt: when });
+    await expect(jobs.enRoute(PRO, booking.id)).rejects.toThrow(/booked for later/);
+  });
+
+  it("doesn't charge a late-cancel fee within the grace period after a pro accepts", async () => {
+    const { bookings, booking } = await bookAndAccept(m);
+    await bookings.cancel(CUSTOMER, booking.id, "Mistake");
+    expect(m.refunds.reduce((s, r) => s + r.amountCents, 0)).toBe(129_900);
   });
 });

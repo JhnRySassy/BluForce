@@ -23,6 +23,7 @@ export function proRouteFor(b: Pick<BookingDTO, "id" | "status">): Href {
     case "RESCHEDULE_REQUESTED": return `/pro/reschedule/${b.id}`;
     case "EN_ROUTE": case "ARRIVED": case "IN_PROGRESS": case "EXTRA_WORK_PENDING": return `/pro/job/${b.id}`;
     case "AWAITING_CONFIRMATION": case "COMPLETED": case "PAID": return `/pro/earning/${b.id}`;
-    default: return `/pro/upcoming/${b.id}`;
+    case "DISPUTED": case "CANCELLED": case "EXPIRED": return `/pro/job/${b.id}`; // the job screen explains what happened
+    default: return "/pro/jobs"; // MATCHING / REQUESTED: not this pro's job (any more)
   }
 }

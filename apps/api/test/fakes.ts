@@ -19,6 +19,7 @@ export class Memory {
   events: R.BookingEvent[] = [];
   offers = new Map<string, R.Offer>();
   extra: R.ExtraWork[] = [];
+  reschedules: R.Reschedule[] = [];
   payments = new Map<string, R.Payment>();
   refunds: R.Refund[] = [];
   ledger: R.LedgerEntry[] = [];
@@ -211,10 +212,26 @@ export class Memory {
         e.status = status;
         return e;
       },
-      addReschedule: notUsed,
-      findPendingReschedule: async () => null,
-      decideReschedule: notUsed,
+      addReschedule: async (r) => {
+        const row: R.Reschedule = { ...r, id: randomUUID(), status: "pending", createdAt: now() };
+        this.reschedules.push(row);
+        return row;
+      },
+      findPendingReschedule: async (id) =>
+        this.reschedules.filter((r) => r.bookingId === id && r.status === "pending").at(-1) ?? null,
+      decideReschedule: async (id, status) => {
+        const r = this.reschedules.find((x) => x.id === id);
+        if (r) r.status = status;
+      },
       listAwaitingConfirmationBefore: async () => [],
+      findByIdempotencyKey: async (c, k) =>
+        [...this.bookings.values()].find(
+          (b) => b.customerId === c && b.idempotencyKey === k,
+        ) ?? null,
+      listByStatusUpdatedBefore: async (st, before) =>
+        [...this.bookings.values()].filter(
+          (b) => b.status === st && new Date(b.updatedAt) <= before,
+        ),
       countByStatusSince: notUsed,
       sumGmvSince: notUsed,
       listTrendRowsSince: async () => [],

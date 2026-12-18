@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { router } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
@@ -40,6 +40,9 @@ export default function Review() {
   const useCredits = availableCredits > 0 && (creditsChoice ?? draft.method !== "cash");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // One key per "Confirm booking" attempt: if the network drops and the customer taps again,
+  // the server returns the booking it already made instead of charging twice.
+  const attemptKey = useRef(`bk-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
   const svc = useQuery({
     queryKey: ["service", draft.serviceId],
     queryFn: () => catalog.service(draft.serviceId!),
@@ -74,6 +77,7 @@ export default function Review() {
     GROUPS[(svc.data?.group ?? "carpentry") as GroupKey] ?? GROUPS.carpentry;
   const q = quote.data;
   const fee = rules.data ? pesoWhole(rules.data.lateCancelFeeCents) : "a fee";
+  const windowH = rules.data ? Math.round(rules.data.lateCancelWindowMinutes / 60) : 2;
 
   async function confirm() {
     if (!draft.serviceId || !draft.addressId) return;
@@ -99,6 +103,7 @@ export default function Review() {
         scheduledAt: draft.asap ? undefined : (draft.scheduledAt ?? undefined),
         paymentMethod: draft.method,
         variant: draft.variant ?? undefined,
+        idempotencyKey: attemptKey.current,
       });
       if (res.checkoutUrl)
         await WebBrowser.openAuthSessionAsync(
@@ -278,8 +283,9 @@ export default function Review() {
       >
         <Check on={agree} />
         <T s={13} lh={1.5} w={500} c={C.mute} flex>
-          I agree to the cancellation policy: free until a pro accepts, {fee}{" "}
-          after.
+          I agree to the cancellation policy: free until a pro accepts and for 5
+          minutes after. Then, if the job starts within {windowH} hour
+          {windowH === 1 ? "" : "s"}, a {fee} fee may be taken from your online payment.
         </T>
       </Tap>
       {err && <ErrorNote message={err} />}

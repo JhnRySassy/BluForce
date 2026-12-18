@@ -199,9 +199,14 @@ export interface IBookingRepository {
         | "beforePhotoPaths"
         | "afterPhotoPaths"
         | "checklist"
+        | "startAttempts"
+        | "startLockedUntil"
       >
     >,
   ): Promise<R.Booking>;
+  findByIdempotencyKey(customerId: string, key: string): Promise<R.Booking | null>;
+  /** Bookings still in `status` that last changed at or before `before` (expiry jobs). */
+  listByStatusUpdatedBefore(status: BookingStatus, before: Date): Promise<R.Booking[]>;
   listEvents(bookingId: string): Promise<R.BookingEvent[]>;
   addExtraWork(
     e: Omit<R.ExtraWork, "id" | "createdAt" | "status">,

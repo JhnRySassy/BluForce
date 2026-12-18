@@ -187,7 +187,7 @@ export default function Schedule() {
             })}
           </View>
           <T s={12} mut>
-            Greyed-out times are fully booked.
+            Greyed-out times have passed or are too soon to book.
           </T>
         </>
       )}

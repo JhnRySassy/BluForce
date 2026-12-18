@@ -39,6 +39,14 @@ import type { CallBridge, CallTarget } from "../providers/calls/CallBridge";
 /** Customer-side booking lifecycle: quote → book (G1–G4) → track (H) → confirm (H4) / cancel (I9) / reschedule. */
 /** Chat messages that carry a photo start with this (the app uses the same text). */
 const PHOTO_PREFIX = "[photo] ";
+/** An online booking nobody paid for is cancelled after this long. */
+const UNPAID_BOOKING_MINUTES = 15;
+/** Extra work the customer doesn’t answer is declined after this long, so the job isn’t stuck. */
+const EXTRA_WORK_TTL_MINUTES = 120;
+/** A time change the pro doesn’t answer is dropped after this long. */
+const RESCHEDULE_TTL_HOURS = 12;
+/** Cancelling this soon after a pro accepts is free, so an honest mistake isn’t charged. */
+const FREE_CANCEL_GRACE_MINUTES = 5;
 
 export class BookingService {
   private readonly redactor = new ChatRedactor();
@@ -115,6 +123,14 @@ export class BookingService {
     customerId: string,
     input: CreateBookingInput,
   ): Promise<{ booking: BookingDTO; checkoutUrl: string | null }> {
+    // A retry of the same "Confirm booking" (timeout, double tap) must not create or charge twice.
+    if (input.idempotencyKey) {
+      const existing = await this.bookings.findByIdempotencyKey(
+        customerId,
+        input.idempotencyKey,
+      );
+      if (existing) return this.existingResult(existing);
+    }
     const address = assertFound(
       await this.addresses.findById(input.addressId),
       "Address",
@@ -180,6 +196,8 @@ export class BookingService {
       promoId: quote.promo?.id ?? null,
       paymentMethod: input.paymentMethod,
       variant: input.variant ?? null,
+      // Only sent when the app provides one, so an older database without the column still books.
+      ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
     });
     // Spend the credits and record the promo. Both are checked inside the database, so two bookings
     // placed at the same moment can't use the same credit or go past a promo's limits.
@@ -222,11 +240,27 @@ export class BookingService {
         `${reason} Please review your total and try again.`,
       );
     }
-    const payment = await this.payments.charge(
-      booking,
-      "booking",
-      q.totalCents,
-    );
+    let payment;
+    try {
+      payment = await this.payments.charge(booking, "booking", q.totalCents);
+    } catch (err) {
+      // The gateway refused or was unreachable: don't leave an unpaid booking holding credits and a promo.
+      const reason = "We couldn’t start your payment.";
+      const undone = await this.bookings.transition(
+        booking.id,
+        "REQUESTED",
+        "CANCELLED",
+        { id: customerId, role: "customer" },
+        reason,
+        { cancelledReason: reason, cancelledBy: customerId },
+      );
+      if (undone) await this.cleanupAfterCancel(booking, 0, reason, customerId).catch(() => 0);
+      if (err instanceof BusinessRuleError) throw err;
+      throw new BusinessRuleError(
+        "payment_unavailable",
+        "We couldn’t start your payment. Nothing was charged. Please try again.",
+      );
+    }
     const fresh = assertFound(
       await this.bookings.findById(booking.id),
       "Booking",
@@ -235,6 +269,109 @@ export class BookingService {
       booking: await this.presenter.present(fresh, "customer"),
       checkoutUrl: payment.checkoutUrl,
     };
+  }
+
+  private async existingResult(
+    b: Booking,
+  ): Promise<{ booking: BookingDTO; checkoutUrl: string | null }> {
+    const pending = (await this.payments.latestFor(b.id))
+      .filter((p) => p.status === "pending" && p.checkoutUrl)
+      .at(-1);
+    return {
+      booking: await this.presenter.present(b, "customer"),
+      checkoutUrl: b.status === "REQUESTED" ? (pending?.checkoutUrl ?? null) : null,
+    };
+  }
+
+  /** The customer closed the checkout without paying: hand back the open checkout, or start a fresh one. */
+  async retryPayment(
+    customerId: string,
+    id: string,
+  ): Promise<{ booking: BookingDTO; checkoutUrl: string | null }> {
+    const b = await this.owned(customerId, id);
+    if (b.status !== "REQUESTED")
+      throw new BusinessRuleError(
+        "not_awaiting_payment",
+        "This booking isn’t waiting for payment.",
+      );
+    const open = (await this.payments.latestFor(b.id)).filter(
+      (p) => p.purpose === "booking" && p.status === "pending" && p.checkoutUrl,
+    );
+    if (open.length)
+      return { booking: await this.presenter.present(b, "customer"), checkoutUrl: open.at(-1)!.checkoutUrl };
+    await this.payments.charge(b, "booking", b.totalCents);
+    return this.existingResult(assertFound(await this.bookings.findById(b.id), "Booking"));
+  }
+
+  /** Background job: an unpaid booking that was never completed is cancelled after `UNPAID_BOOKING_MINUTES`. */
+  async expireUnpaid(): Promise<number> {
+    const due = await this.bookings.listByStatusUpdatedBefore(
+      "REQUESTED",
+      new Date(this.clock.now().getTime() - UNPAID_BOOKING_MINUTES * 60_000),
+    );
+    let n = 0;
+    for (const b of due) {
+      if ((await this.payments.paidTotal(b.id)) > 0) continue; // paid, the webhook is just late
+      const reason = "Payment wasn’t completed";
+      const done = await this.bookings.transition(
+        b.id, "REQUESTED", "CANCELLED", { id: null, role: "system" }, reason,
+        { cancelledReason: reason },
+      );
+      if (!done) continue;
+      await this.cleanupAfterCancel(b, 0, reason, null).catch(() => 0);
+      n++;
+    }
+    return n;
+  }
+
+  /** Background job: extra work the customer never answered is declined so the pro can carry on. */
+  async expireStaleExtraWork(): Promise<number> {
+    const due = await this.bookings.listByStatusUpdatedBefore(
+      "EXTRA_WORK_PENDING",
+      new Date(this.clock.now().getTime() - EXTRA_WORK_TTL_MINUTES * 60_000),
+    );
+    let n = 0;
+    for (const b of due) {
+      const req = (await this.bookings.listExtraWork(b.id)).find((e) => e.status === "pending");
+      if (req) await this.bookings.decideExtraWork(req.id, "declined");
+      const done = await this.bookings.transition(
+        b.id, "EXTRA_WORK_PENDING", "IN_PROGRESS", { id: null, role: "system" },
+        "Extra work request timed out",
+      );
+      if (!done) continue;
+      n++;
+      if (b.proId)
+        await this.notifications.notify(
+          b.proId, "extra_work_decided",
+          { approved: 0, description: req?.description ?? "Extra work" },
+          { bookingId: b.id },
+        );
+    }
+    return n;
+  }
+
+  /** Background job: a time change the pro never answered is dropped and the original time stands. */
+  async expireStaleReschedules(): Promise<number> {
+    const due = await this.bookings.listByStatusUpdatedBefore(
+      "RESCHEDULE_REQUESTED",
+      new Date(this.clock.now().getTime() - RESCHEDULE_TTL_HOURS * 3_600_000),
+    );
+    let n = 0;
+    for (const b of due) {
+      const r = await this.bookings.findPendingReschedule(b.id);
+      if (r) await this.bookings.decideReschedule(r.id, "declined");
+      const done = await this.bookings.transition(
+        b.id, "RESCHEDULE_REQUESTED", "ACCEPTED", { id: null, role: "system" },
+        "Time change request timed out",
+      );
+      if (!done) continue;
+      n++;
+      await this.notifications.notify(
+        b.customerId, "reschedule_decided", { accepted: 0, code: b.code },
+        { bookingId: b.id },
+      );
+    }
+    return n;
   }
 
   async list(
@@ -296,13 +433,8 @@ export class BookingService {
   }> {
     const b = await this.owned(customerId, id);
     const s = await this.settings.get();
-    const startsAt = b.scheduledAt ? new Date(b.scheduledAt) : null;
-    const late =
-      b.proId !== null &&
-      (!startsAt ||
-        startsAt <= addMinutes(this.clock.now(), s.lateCancelWindowMinutes));
     return {
-      feeCents: late ? Math.min(s.lateCancelFeeCents, b.totalCents) : 0,
+      feeCents: await this.lateFee(b),
       canCancel: bookingStateMachine.customerCanCancel(b.status),
       windowMinutes: s.lateCancelWindowMinutes,
       lateFeeCents: s.lateCancelFeeCents,
@@ -320,13 +452,7 @@ export class BookingService {
         "cannot_cancel",
         "This booking can’t be cancelled anymore. Report a problem instead.",
       );
-    const s = await this.settings.get();
-    const startsAt = b.scheduledAt ? new Date(b.scheduledAt) : null;
-    const late =
-      b.proId !== null &&
-      (!startsAt ||
-        startsAt <= addMinutes(this.clock.now(), s.lateCancelWindowMinutes));
-    const fee = late ? Math.min(s.lateCancelFeeCents, b.totalCents) : 0;
+    const fee = await this.lateFee(b);
     const updated = await this.bookings.transition(
       b.id,
       b.status,
@@ -337,13 +463,43 @@ export class BookingService {
     );
     if (!updated)
       throw new ConflictError("The booking changed. Refresh and try again.");
-    const refunded = await this.cleanupAfterCancel(b, fee, reason, customerId);
+    // The booking is already cancelled. If the gateway can't refund right now, the failed refund is on
+    // record for admin to retry, and the customer still gets their cancellation.
+    const refunded = await this.cleanupAfterCancel(b, fee, reason, customerId).catch(
+      (err) => {
+        if (err instanceof BusinessRuleError && err.code === "refund_failed") return 0;
+        throw err;
+      },
+    );
     await this.events.emit("booking.cancelled", {
       bookingId: b.id,
       refundCents: refunded,
       actorId: customerId,
     });
     return this.presenter.present(updated, "customer");
+  }
+
+  /**
+   * Late-cancel fee. Free before a pro accepts, within a short grace after accepting, and while the booked
+   * time is still far away. It can only be kept from money collected online, so cash bookings pay none.
+   */
+  private async lateFee(b: Booking): Promise<number> {
+    if (b.proId === null) return 0;
+    const s = await this.settings.get();
+    const startsAt = b.scheduledAt ? new Date(b.scheduledAt) : null;
+    const late =
+      !startsAt || startsAt <= addMinutes(this.clock.now(), s.lateCancelWindowMinutes);
+    if (!late) return 0;
+    const accepted = (await this.bookings.listEvents(b.id))
+      .filter((e) => e.toStatus === "ACCEPTED")
+      .at(-1);
+    if (
+      accepted &&
+      new Date(accepted.createdAt) >= addMinutes(this.clock.now(), -FREE_CANCEL_GRACE_MINUTES)
+    )
+      return 0;
+    const paid = await this.payments.paidTotal(b.id);
+    return Math.max(0, Math.min(s.lateCancelFeeCents, b.totalCents, paid));
   }
 
   /** Shared by customer, pro and admin cancellations: offers, promo, credits, refund, notify. */
@@ -363,20 +519,7 @@ export class BookingService {
         createdBy: actorId,
         expiresAt: null,
       });
-    const paid = await this.payments.paidTotal(b.id);
-    const refunded = await this.payments.refund(
-      b.id,
-      Math.max(0, paid - feeCents),
-      reason,
-      actorId,
-    );
     await this.payments.voidPending(b.id);
-    await this.notifications.notify(
-      b.customerId,
-      "booking_cancelled",
-      { code: b.code, refund: refunded },
-      { bookingId: b.id },
-    );
     if (b.proId)
       await this.notifications.notify(
         b.proId,
@@ -384,6 +527,24 @@ export class BookingService {
         { code: b.code },
         { bookingId: b.id },
       );
+    // Refund last: it is the only step that can fail on the gateway, and everything before it is final.
+    const paid = await this.payments.paidTotal(b.id);
+    let refunded = 0;
+    try {
+      refunded = await this.payments.refund(
+        b.id,
+        Math.max(0, paid - feeCents),
+        reason,
+        actorId,
+      );
+    } finally {
+      await this.notifications.notify(
+        b.customerId,
+        "booking_cancelled",
+        { code: b.code, refund: refunded },
+        { bookingId: b.id },
+      );
+    }
     return refunded;
   }
 
@@ -393,10 +554,20 @@ export class BookingService {
     proposedAt: string,
   ): Promise<BookingDTO> {
     const b = await this.owned(customerId, id);
+    if (b.status === "RESCHEDULE_REQUESTED")
+      throw new BusinessRuleError(
+        "reschedule_pending",
+        "You already asked for a new time. Wait for your pro to answer, or withdraw it first.",
+      );
     if (new Date(proposedAt) < addMinutes(this.clock.now(), 60))
       throw new BusinessRuleError(
         "schedule_too_soon",
         "Pick a time at least an hour from now.",
+      );
+    if (b.scheduledAt && new Date(b.scheduledAt).getTime() === new Date(proposedAt).getTime())
+      throw new BusinessRuleError(
+        "schedule_unchanged",
+        "That’s the time you already booked.",
       );
     const updated = await this.bookings.transition(
       b.id,
@@ -431,6 +602,32 @@ export class BookingService {
     return this.presenter.present(updated, "customer");
   }
 
+  /** The customer changed their mind about a time change the pro hasn’t answered yet. */
+  async withdrawReschedule(customerId: string, id: string): Promise<BookingDTO> {
+    const b = await this.owned(customerId, id);
+    const r = await this.bookings.findPendingReschedule(b.id);
+    if (b.status !== "RESCHEDULE_REQUESTED" || !r)
+      throw new BusinessRuleError("no_reschedule", "There’s no time change waiting.");
+    const updated = await this.bookings.transition(
+      b.id,
+      "RESCHEDULE_REQUESTED",
+      "ACCEPTED",
+      { id: customerId, role: "customer" },
+      "Time change withdrawn",
+    );
+    if (!updated)
+      throw new ConflictError("The booking changed. Refresh and try again.");
+    await this.bookings.decideReschedule(r.id, "declined");
+    if (b.proId)
+      await this.notifications.notify(
+        b.proId,
+        "reschedule_withdrawn",
+        { code: b.code },
+        { bookingId: b.id },
+      );
+    return this.presenter.present(updated, "customer");
+  }
+
   async decideExtraWork(
     customerId: string,
     id: string,
@@ -451,27 +648,28 @@ export class BookingService {
         "no_extra_work",
         "That request was already decided.",
       );
-    await this.bookings.decideExtraWork(
-      req.id,
-      approve ? "approved" : "declined",
-    );
     let checkoutUrl: string | null = null;
     if (approve) {
+      // Create the payment first: if the gateway is down nothing has changed and the customer can retry.
+      checkoutUrl = (
+        await this.payments.charge(b, "extra_work", req.amountCents)
+      ).checkoutUrl;
       const s = await this.settings.get();
       const split = this.calculator.splitExtraWork(
         req.amountCents,
         s.platformFeeBps,
       );
-      const updatedPrice = await this.bookings.update(b.id, {
+      await this.bookings.update(b.id, {
         jobPriceCents: b.jobPriceCents + req.amountCents,
         totalCents: b.totalCents + req.amountCents,
         platformFeeCents: b.platformFeeCents + split.platformFeeCents,
         proEarningsCents: b.proEarningsCents + split.proEarningsCents,
       });
-      checkoutUrl = (
-        await this.payments.charge(updatedPrice, "extra_work", req.amountCents)
-      ).checkoutUrl;
     }
+    await this.bookings.decideExtraWork(
+      req.id,
+      approve ? "approved" : "declined",
+    );
     const updated = await this.bookings.transition(
       b.id,
       "EXTRA_WORK_PENDING",

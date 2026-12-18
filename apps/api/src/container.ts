@@ -328,6 +328,7 @@ export class Container {
       presenter,
       this.notifications,
       this.storage,
+      this.clock,
     );
     this.reviews = new ReviewService(
       repos.reviews,
@@ -488,6 +489,13 @@ export class Container {
       .register("offer-expiry", 5_000, () => this.matching.expireDue())
       .register("auto-confirm", 5 * 60_000, () =>
         this.bookings.autoConfirmOverdue(),
+      )
+      .register("unpaid-bookings", 60_000, () => this.bookings.expireUnpaid())
+      .register("stale-extra-work", 5 * 60_000, () =>
+        this.bookings.expireStaleExtraWork(),
+      )
+      .register("stale-reschedules", 10 * 60_000, () =>
+        this.bookings.expireStaleReschedules(),
       )
       .register("document-expiry", 24 * 3_600_000, () =>
         new DocumentExpiryJob(repos.pros, this.notifications, this.clock).run(),

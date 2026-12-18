@@ -50,7 +50,7 @@ export default function Arrived() {
         <Btn kind="pline" title="Report an issue" onPress={() => router.push({ pathname: "/pro/report/[id]", params: { id, reason: "Customer not home" } })} />
       </Card>
       {err && <ErrorNote message={err} />}
-      <View style={{ marginTop: "auto" }}><Btn kind="volt" title="Start job" loading={saving} disabled={!!busy} onPress={start} /></View>
+      <View style={{ marginTop: "auto" }}><Btn kind="volt" title={Object.keys(shots).length ? "Save photos & enter start code" : "Continue to start code"} loading={saving} disabled={!!busy} onPress={start} /></View>
     </Screen>
   );
 }

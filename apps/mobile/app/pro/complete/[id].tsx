@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Image, View } from "react-native";
+import { Alert, Image, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
-import { bookings, photos, pro } from "@/services";
+import { bookings, catalog, photos, pro } from "@/services";
+import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "@/lib/api";
 import { useProJob } from "@/hooks/usePro";
 import { checklistFor } from "@/lib/checklists";
@@ -17,7 +18,9 @@ export default function Complete() {
   const qc = useQueryClient();
   const { data: b, isLoading } = useProJob(id);
   const [shots, setShots] = useState<{ uri: string; path: string }[]>([]);
-  const [checks, setChecks] = useState<Record<string, boolean>>({});
+  const rules = useQuery({ queryKey: ["rules"], queryFn: () => catalog.rules(), staleTime: 600_000 });
+  // tap once = done, twice = not applicable, three times = clear
+  const [checks, setChecks] = useState<Record<string, "done" | "na">>({});
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null);
   if (isLoading || !b) return <Loading />;
@@ -33,8 +36,10 @@ export default function Complete() {
   async function send() {
     setSaving(true); setErr(null);
     try {
-      const done = await pro.complete(id, shots.map((s) => s.path), items.filter((i) => checks[i]));
-      if (notes.trim()) await bookings.send(id, `Notes from your pro: ${notes.trim()}`).catch(() => undefined);
+      const done = await pro.complete(id, shots.map((s) => s.path), items.filter((i) => checks[i] === "done"));
+      if (notes.trim())
+        await bookings.send(id, `Notes from your pro: ${notes.trim()}`).catch(() =>
+          Alert.alert("Job sent, but your note wasn’t delivered", "You can send it to the customer in the chat."));
       qc.setQueryData(["pro-job", id], done);
       void qc.invalidateQueries({ queryKey: ["pro-jobs"] }); void qc.invalidateQueries({ queryKey: ["pro-dashboard"] }); void qc.invalidateQueries({ queryKey: ["pro-earnings"] });
       router.replace(`/pro/rate-customer/${id}`);
@@ -57,12 +62,16 @@ export default function Complete() {
       </View>
       <View style={{ gap: 8 }}>
         <Lbl>Checklist</Lbl>
+        <T s={12} c={C.pm}>Tap once when done, twice if it doesn’t apply to this job.</T>
         {items.map((t) => {
-          const on = !!checks[t];
+          const mark = checks[t];
+          const on = mark === "done";
+          const next = mark === undefined ? "done" : mark === "done" ? "na" : undefined;
           return (
-            <Tap key={t} role="checkbox" a11y={t} onPress={() => setChecks({ ...checks, [t]: !on })} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 24, backgroundColor: C.p1, borderWidth: 1, borderColor: C.p2 }}>
+            <Tap key={t} role="checkbox" a11y={`${t}${mark === "na" ? ", not applicable" : ""}`} onPress={() => setChecks((c) => { const n = { ...c }; if (next) n[t] = next; else delete n[t]; return n; })} style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingVertical: 14, paddingHorizontal: 16, borderRadius: 24, backgroundColor: C.p1, borderWidth: 1, borderColor: C.p2 }}>
               <View style={{ width: 24, height: 24, borderRadius: 8, borderWidth: 2, borderColor: C.volt, backgroundColor: on ? C.volt : "transparent", alignItems: "center", justifyContent: "center" }}>{on && <Icon name="check" size={14} color={C.night} width={3} />}</View>
-              <T s={14} w={700} flex>{t}</T>
+              <T s={14} w={700} flex c={mark === "na" ? C.pm : undefined}>{t}</T>
+              {mark === "na" && <T s={11} w={800} c={C.pm}>N/A</T>}
             </Tap>
           );
         })}
@@ -72,7 +81,7 @@ export default function Complete() {
         <Row><T s={14} c={C.pm}>{b.service.name}{b.quantity > 1 ? ` × ${b.quantity}` : ""}</T><T s={14}>{pesoWhole(b.price.jobPriceCents)}</T></Row>
         {approved.map((e) => <Row key={e.id}><T s={14} c={C.pm}>{e.description} (approved)</T><T s={14}>{pesoWhole(e.amountCents)}</T></Row>)}
         <Row style={{ paddingTop: 10, borderTopWidth: 1, borderStyle: "dashed", borderTopColor: C.p3 }}><T w={700}>You earn</T><T d s={24} c={C.volt}>{pesoWhole(b.price.proEarningsCents)}</T></Row>
-        <T s={12} c={C.pm}>After the 15% platform fee. Paid out within 24 hrs of customer confirmation.</T>
+        <T s={12} c={C.pm}>After the {(rules.data?.platformFeeBps ?? 1500) / 100}% platform fee. Released once the customer confirms, or automatically after {rules.data?.autoConfirmHours ?? 24} hrs.</T>
       </View>
       <In value={notes} onChangeText={setNotes} multiline placeholder="Notes for the customer (e.g. clean again in 6 months)" box={{ minHeight: 80 }} style={{ minHeight: 80 }} />
       {err && <ErrorNote message={err} />}

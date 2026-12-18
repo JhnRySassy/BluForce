@@ -16,6 +16,15 @@ import type { BookingPresenter } from "./BookingPresenter";
 import type { MatchingService } from "./MatchingService";
 import type { NotificationService } from "./NotificationService";
 import type { StorageService } from "../providers/storage/StorageService";
+import { addMinutes, type Clock } from "../core/clock";
+
+/** Wrong start-code tries allowed before the code locks. */
+const MAX_START_ATTEMPTS = 5;
+const START_LOCK_MINUTES = 15;
+/** A pro may only head out this long before the booked time. */
+const EN_ROUTE_WINDOW_HOURS = 3;
+/** Extra work can't exceed the original job price, and a job allows only a few requests. */
+const MAX_EXTRA_WORK_REQUESTS = 3;
 
 /** Pro-side job lifecycle: requests (P3), jobs (P4a/P4b), on the way → arrived → start code → extra work → complete (P4–P5). */
 export class JobService {
@@ -28,6 +37,7 @@ export class JobService {
     private readonly presenter: BookingPresenter,
     private readonly notifications: NotificationService,
     private readonly storage: StorageService,
+    private readonly clock: Clock = { now: () => new Date() },
   ) {}
 
   async listOffers(proId: string): Promise<OfferDTO[]> {
@@ -94,8 +104,9 @@ export class JobService {
         "IN_PROGRESS",
         "EXTRA_WORK_PENDING",
         "AWAITING_CONFIRMATION",
+        "DISPUTED",
       ],
-      past: ["COMPLETED", "PAID", "CANCELLED", "DISPUTED"],
+      past: ["COMPLETED", "PAID", "CANCELLED"],
     };
     const res = await this.bookings.list({
       proId,
@@ -134,6 +145,15 @@ export class JobService {
   }
 
   async enRoute(proId: string, id: string) {
+    const current = await this.assigned(proId, id);
+    if (
+      current.scheduledAt &&
+      new Date(current.scheduledAt) > addMinutes(this.clock.now(), EN_ROUTE_WINDOW_HOURS * 60)
+    )
+      throw new BusinessRuleError(
+        "too_early",
+        `This job is booked for later. You can start driving up to ${EN_ROUTE_WINDOW_HOURS} hours before.`,
+      );
     const b = await this.move(proId, id, "ACCEPTED", "EN_ROUTE");
     await this.notifications.notify(
       b.customerId,
@@ -158,11 +178,31 @@ export class JobService {
   /** The customer reads their start code to the pro; this proves the pro is on site (P4c). */
   async start(proId: string, id: string, startCode: string) {
     const current = await this.assigned(proId, id);
-    if (current.startCode !== startCode)
+    if (current.status !== "ARRIVED")
       throw new BusinessRuleError(
-        "wrong_start_code",
-        "That start code doesn’t match. Ask the customer to check the app.",
+        "invalid_status",
+        "Tap “I’ve arrived” before entering the start code.",
       );
+    const now = this.clock.now();
+    if (current.startLockedUntil && new Date(current.startLockedUntil) > now)
+      throw new BusinessRuleError(
+        "start_code_locked",
+        "Too many wrong codes. Message the customer, or try again in a few minutes.",
+      );
+    if (current.startCode !== startCode) {
+      const attempts = (current.startAttempts ?? 0) + 1;
+      const lock = attempts >= MAX_START_ATTEMPTS;
+      await this.bookings.update(id, {
+        startAttempts: lock ? 0 : attempts,
+        startLockedUntil: lock ? addMinutes(now, START_LOCK_MINUTES).toISOString() : null,
+      });
+      throw new BusinessRuleError(
+        lock ? "start_code_locked" : "wrong_start_code",
+        lock
+          ? "Too many wrong codes. Try again in 15 minutes, or contact support."
+          : `That start code doesn’t match (${MAX_START_ATTEMPTS - attempts} tries left). Ask the customer to check the app.`,
+      );
+    }
     return this.presenter.present(
       await this.move(proId, id, "ARRIVED", "IN_PROGRESS"),
       "pro",
@@ -178,6 +218,18 @@ export class JobService {
   ) {
     if (extra.photoPath && !this.storage.ownsPath(proId, extra.photoPath))
       throw new ForbiddenError("Invalid photo upload.");
+    const current = await this.assigned(proId, id);
+    const earlier = await this.bookings.listExtraWork(id);
+    if (earlier.length >= MAX_EXTRA_WORK_REQUESTS)
+      throw new BusinessRuleError(
+        "too_many_extra_requests",
+        "You’ve reached the limit of extra-work requests for this job. Contact support for bigger changes.",
+      );
+    if (amountCents > current.jobPriceCents)
+      throw new BusinessRuleError(
+        "extra_work_too_large",
+        "Extra work can’t cost more than the original job. Contact support for bigger changes.",
+      );
     const b = await this.move(
       proId,
       id,
@@ -201,6 +253,21 @@ export class JobService {
     return this.presenter.present(b, "pro");
   }
 
+  /** The pro changed their mind before the customer answered. */
+  async withdrawExtraWork(proId: string, id: string) {
+    await this.assigned(proId, id);
+    const req = (await this.bookings.listExtraWork(id)).find((e) => e.status === "pending");
+    const b = await this.move(proId, id, "EXTRA_WORK_PENDING", "IN_PROGRESS", "Extra work withdrawn");
+    if (req) await this.bookings.decideExtraWork(req.id, "declined");
+    await this.notifications.notify(
+      b.customerId,
+      "extra_work_withdrawn",
+      { description: req?.description ?? "" },
+      { bookingId: id },
+    );
+    return this.presenter.present(b, "pro");
+  }
+
   async complete(
     proId: string,
     id: string,
@@ -209,16 +276,27 @@ export class JobService {
   ) {
     if (afterPhotoPaths.some((p) => !this.storage.ownsPath(proId, p)))
       throw new ForbiddenError("Invalid photo upload.");
+    const current = await this.assigned(proId, id);
+    if (current.status !== "IN_PROGRESS")
+      throw new BusinessRuleError(
+        "invalid_status",
+        current.status === "EXTRA_WORK_PENDING"
+          ? "Wait for the customer to answer the extra-work request first."
+          : "Start the job before finishing it.",
+      );
+    if (afterPhotoPaths.length === 0)
+      throw new BusinessRuleError("after_photos_required", "Add at least one after photo.");
+    // Save the evidence first, so a job never reaches the customer without its photos.
+    await this.bookings.update(id, {
+      afterPhotoPaths: [...(current.afterPhotoPaths ?? []), ...afterPhotoPaths].slice(0, 12),
+      checklist,
+    });
     const b = await this.move(
       proId,
       id,
       "IN_PROGRESS",
       "AWAITING_CONFIRMATION",
     );
-    await this.bookings.update(id, {
-      afterPhotoPaths: [...(b.afterPhotoPaths ?? []), ...afterPhotoPaths],
-      checklist,
-    });
     const s = await this.catalog.findService(b.serviceId);
     await this.notifications.notify(
       b.customerId,

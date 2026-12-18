@@ -207,6 +207,11 @@ export class MatchingService {
     );
     if (!updated)
       throw new ConflictError("The booking changed. Refresh and try again.");
+    // A time change aimed at the old pro is moot once the job moves on; the original time stands.
+    if (booking.status === "RESCHEDULE_REQUESTED") {
+      const r = await this.bookings.findPendingReschedule(bookingId);
+      if (r) await this.bookings.decideReschedule(r.id, "declined");
+    }
     if (booking.proId)
       await this.notifications.notify(
         booking.proId,

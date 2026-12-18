@@ -1,4 +1,8 @@
-import type { BookingStatus } from "@bluforce/shared";
+import {
+  bookingStateMachine,
+  type ActorRole,
+  type BookingStatus,
+} from "@bluforce/shared";
 import type {
   BookingListQuery,
   IBookingRepository,
@@ -38,6 +42,34 @@ export class SupabaseBookingRepository
       ) ?? null
     );
   }
+  async findByIdempotencyKey(customerId: string, key: string) {
+    return (
+      toCamel<Booking>(
+        this.maybe(
+          await this.db
+            .from("bookings")
+            .select("*")
+            .eq("customer_id", customerId)
+            .eq("idempotency_key", key)
+            .maybeSingle(),
+          "loading booking by key",
+        ),
+      ) ?? null
+    );
+  }
+  async listByStatusUpdatedBefore(status: BookingStatus, before: Date) {
+    return this.many<Booking>(
+      this.unwrap(
+        await this.db
+          .from("bookings")
+          .select("*")
+          .eq("status", status)
+          .lte("updated_at", before.toISOString())
+          .limit(200),
+        "listing stale bookings",
+      ),
+    );
+  }
   async list(q: BookingListQuery) {
     let query = this.db
       .from("bookings")
@@ -68,6 +100,9 @@ export class SupabaseBookingRepository
       cancelledBy?: string;
     } = {},
   ) {
+    // Defence in depth: services check their own rules; this stops a status move the lifecycle never allows.
+    if (actor.role !== "admin")
+      bookingStateMachine.assert(from, to, actor.role as ActorRole);
     const p: Record<string, unknown> = {};
     if (patch.proId) p.pro_id = patch.proId;
     if (patch.clearPro) p.clear_pro = true;

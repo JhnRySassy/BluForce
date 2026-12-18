@@ -9,6 +9,15 @@ describe("BookingStateMachine", () => {
     expect(sm.customerCanCancel("EN_ROUTE")).toBe(true);
     expect(sm.customerCanCancel("ARRIVED")).toBe(false);
   });
+  it("lets a customer dispute from ARRIVED but not from a closed booking", () => {
+    expect(sm.can("ARRIVED", "DISPUTED", "customer")).toBe(true);
+    expect(sm.can("CANCELLED", "DISPUTED", "customer")).toBe(false);
+    expect(sm.can("PAID", "DISPUTED", "customer")).toBe(false);
+  });
+  it("lets the system re-match a job after a pro cancels, even when already on the way", () => {
+    expect(sm.can("EN_ROUTE", "MATCHING", "system")).toBe(true);
+    expect(sm.can("RESCHEDULE_REQUESTED", "MATCHING", "system")).toBe(true);
+  });
   it("treats PAID as terminal", () => expect(sm.isTerminal("PAID")).toBe(true));
 });
 

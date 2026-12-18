@@ -177,6 +177,11 @@ export interface Booking {
   promoId: string | null;
   paymentMethod: "gcash" | "card" | "paymaya" | "cash";
   startCode: string;
+  /** Wrong start-code tries since the pro arrived; locks the code for a while after too many. */
+  startAttempts?: number;
+  startLockedUntil?: string | null;
+  /** Client-generated key so a retried "confirm booking" returns the same booking. */
+  idempotencyKey?: string | null;
   offersSent: number;
   cancelledReason: string | null;
   completedAt: string | null;
@@ -193,6 +198,8 @@ export type NewBooking = Omit<
   | "code"
   | "status"
   | "startCode"
+  | "startAttempts"
+  | "startLockedUntil"
   | "offersSent"
   | "cancelledReason"
   | "completedAt"

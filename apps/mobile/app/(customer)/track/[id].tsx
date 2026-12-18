@@ -287,19 +287,36 @@ export default function Tracking() {
             />
           </View>
         )}
-        <Row>
-          <T s={14} mut>
-            Start code
+        <View
+          style={{
+            padding: 16,
+            borderRadius: 20,
+            backgroundColor: s === "ARRIVED" ? C.volt : C.chalk,
+            alignItems: "center",
+            gap: 4,
+          }}
+        >
+          <T s={12} w={800} c={C.night}>
+            {s === "ARRIVED"
+              ? "Tell your pro this code to start the job"
+              : "Your start code · share it only when your pro arrives"}
           </T>
-          <T s={14} w={700} ls={0.2}>
+          <T d s={36} w={700} ls={8} c={C.night} a11y={`Start code ${x.startCode ?? ""}`}>
             {x.startCode?.split("").join(" ")}
           </T>
-        </Row>
+        </View>
         <Tap onPress={() => router.push(`/booking/${id}`)}>
           <T s={13} w={800} c={C.blue} center>
             Booking details
           </T>
         </Tap>
+        {s !== "ARRIVED" && (
+          <Tap onPress={() => router.push(`/cancel/${id}`)}>
+            <T s={13} w={800} c={C.red} center>
+              Cancel booking
+            </T>
+          </Tap>
+        )}
       </View>
     </Screen>
   );

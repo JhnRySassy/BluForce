@@ -38,6 +38,7 @@ export function proRoutes(c: Container): Router {
   r.post("/jobs/:id/start", async (req, res) => { res.json(await c.jobs.start(uid(req), param(req, "id"), parse(ArriveInput, req.body).startCode)); });
   r.post("/jobs/:id/before-photos", async (req, res) => { res.json(await c.jobs.addBeforePhotos(uid(req), param(req, "id"), parse(BeforePhotosInput, req.body).photoPaths)); });
   r.post("/jobs/:id/extra-work", async (req, res) => { const b = parse(ExtraWorkInput, req.body); res.json(await c.jobs.requestExtraWork(uid(req), param(req, "id"), b.description, b.amountCents, { note: b.note, photoPath: b.photoPath })); });
+  r.post("/jobs/:id/extra-work/withdraw", async (req, res) => { res.json(await c.jobs.withdrawExtraWork(uid(req), param(req, "id"))); });
   r.post("/jobs/:id/complete", async (req, res) => { const b = parse(CompleteJobInput, req.body); res.json(await c.jobs.complete(uid(req), param(req, "id"), b.afterPhotoPaths, b.checklist)); });
   r.post("/jobs/:id/cancel", async (req, res) => { await c.jobs.cancel(uid(req), param(req, "id"), parse(CancelBookingInput, req.body).reason); res.status(204).end(); });
   r.post("/jobs/:id/reschedule/decision", async (req, res) => { res.json(await c.jobs.decideReschedule(uid(req), param(req, "id"), parse(RescheduleDecisionInput, req.body).accept)); });

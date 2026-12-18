@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Animated, Easing, View } from "react-native";
+import { Alert, Animated, Easing, View } from "react-native";
+import * as WebBrowser from "expo-web-browser";
 import { router, useLocalSearchParams } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import Svg, { G, Path } from "react-native-svg";
@@ -7,6 +8,7 @@ import { ThemeScope } from "@/providers/ThemeProvider";
 import { useBooking } from "@/hooks/useBooking";
 import { bookings, catalog } from "@/services";
 import { clock, firstName } from "@/lib/format";
+import { useRules } from "@/hooks/useCatalog";
 import { errorMessage } from "@/lib/api";
 import { Btn, ErrorNote, Lbl, Row, Screen, T } from "@/design/kit";
 import { C } from "@/design/tokens";
@@ -22,6 +24,7 @@ export default function Matching() {
       catalog.nearby({ lat: b.data!.address.lat, lng: b.data!.address.lng }),
     enabled: !!b.data,
   });
+  const rules = useRules();
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -37,6 +40,26 @@ export default function Matching() {
     if (s === "EXPIRED") router.replace(`/no-pro/${id}`);
     if (s === "CANCELLED") router.replace(`/cancelled/${id}`);
   }, [s, id]);
+  function confirmCancel() {
+    Alert.alert("Cancel this request?", "You won’t be charged and any payment is refunded.", [
+      { text: "Keep waiting", style: "cancel" },
+      { text: "Cancel request", style: "destructive", onPress: () => void cancel() },
+    ]);
+  }
+  async function retryPay() {
+    setBusy(true);
+    setErr(null);
+    try {
+      const r = await bookings.retryPayment(id);
+      if (r.checkoutUrl)
+        await WebBrowser.openAuthSessionAsync(r.checkoutUrl, "bluforce://payment");
+      await qc.invalidateQueries({ queryKey: ["booking", id] });
+    } catch (e) {
+      setErr(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  }
   async function cancel() {
     setBusy(true);
     setErr(null);
@@ -68,14 +91,15 @@ export default function Matching() {
         <View accessibilityRole="text" style={{ gap: 10, marginTop: 20 }}>
           <T d s={30} lh={1.05} c={C.white} center>
             {s === "REQUESTED"
-              ? "Confirming\nyour payment…"
+              ? "Waiting for\nyour payment…"
               : pro
                 ? `Sending to\n${firstName(pro)}…`
                 : "Finding your\npro…"}
           </T>
           <T s={15} c={C.sub} center>
-            Pros usually reply within 2 minutes. If they can't make it, we'll
-            offer the next best pro.
+            {s === "REQUESTED"
+              ? "Your booking starts once the payment goes through. Closed the payment page? You can reopen it."
+              : `Each pro has ${rules.data?.acceptWindowSeconds ?? 60} seconds to reply. If they can't make it, we'll offer the next best pro.`}
           </T>
         </View>
         <View
@@ -110,11 +134,15 @@ export default function Matching() {
           <ErrorNote message={err ?? errorMessage(b.error)} />
         )}
         <View style={{ marginTop: "auto", gap: 10 }}>
+          {s === "REQUESTED" && (
+            <Btn kind="volt" title="Pay now" loading={busy} onPress={retryPay} />
+          )}
           <Btn
             kind="pline"
             title="Cancel request"
-            loading={busy}
-            onPress={cancel}
+            loading={busy && s !== "REQUESTED"}
+            disabled={busy}
+            onPress={confirmCancel}
           />
         </View>
       </Screen>

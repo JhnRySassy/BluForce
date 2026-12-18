@@ -13,6 +13,8 @@ export class BookingService {
   cancelPreview(id: string) { return this.api.get<{ feeCents: number; canCancel: boolean; windowMinutes: number; lateFeeCents: number }>(`/bookings/${id}/cancel-preview`); }
   cancel(id: string, reason: string) { return this.api.post<BookingDTO>(`/bookings/${id}/cancel`, { reason }); }
   reschedule(id: string, proposedAt: string) { return this.api.post<BookingDTO>(`/bookings/${id}/reschedule`, { proposedAt }); }
+  retryPayment(id: string) { return this.api.post<{ booking: BookingDTO; checkoutUrl: string | null }>(`/bookings/${id}/pay`); }
+  withdrawReschedule(id: string) { return this.api.post<BookingDTO>(`/bookings/${id}/reschedule/withdraw`); }
   decideExtraWork(id: string, requestId: string, approve: boolean) { return this.api.post<{ booking: BookingDTO; checkoutUrl: string | null }>(`/bookings/${id}/extra-work/${requestId}/decision`, { approve }); }
   confirm(id: string) { return this.api.post<BookingDTO>(`/bookings/${id}/confirm`); }
   review(id: string, input: { rating: number; comment?: string; tipCents: number; tags: string[]; favorite: boolean }) { return this.api.post<{ checkoutUrl: string | null }>(`/bookings/${id}/review`, input); }

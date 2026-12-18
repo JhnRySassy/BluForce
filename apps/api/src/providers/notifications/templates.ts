@@ -101,6 +101,18 @@ export const TEMPLATES = {
     screen: "booking",
     channels: ["push"],
   }),
+  reschedule_withdrawn: (v: Vars) => ({
+    title: "Time change withdrawn",
+    body: `The customer kept the original time for ${v.code}.`,
+    screen: "pro/job",
+    channels: ["push"],
+  }),
+  extra_work_withdrawn: (v: Vars) => ({
+    title: "Extra work request withdrawn",
+    body: String(v.description ?? "Your pro withdrew the request."),
+    screen: "booking",
+    channels: ["push"],
+  }),
   new_message: (v: Vars) => ({
     title: String(v.senderName ?? "New message"),
     body: String(v.body ?? "").slice(0, 120),

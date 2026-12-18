@@ -1,8 +1,11 @@
-import { useEffect } from "react";
-import { View } from "react-native";
+import { useEffect, useState } from "react";
+import { Alert, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useBooking } from "@/hooks/useBooking";
 import { useRules } from "@/hooks/useCatalog";
+import { bookings } from "@/services";
+import { errorMessage } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
 import { customerRouteFor } from "@/booking/routes";
 import { ReceiptDocument } from "@/lib/receipt";
 import { firstName, pesoWhole, shortName, time, whenShort } from "@/lib/format";
@@ -33,6 +36,19 @@ export default function BookingDetail() {
     )
       router.replace(customerRouteFor(b.data));
   }, [open, b.data]);
+  const qc = useQueryClient();
+  const [withdrawing, setWithdrawing] = useState(false);
+  async function withdraw() {
+    setWithdrawing(true);
+    try {
+      await bookings.withdrawReschedule(id);
+      await qc.invalidateQueries({ queryKey: ["booking", id] });
+    } catch (e) {
+      Alert.alert(errorMessage(e));
+    } finally {
+      setWithdrawing(false);
+    }
+  }
   if (!b.data) return <Loading />;
   const x = b.data;
   const pro = x.pro;
@@ -254,15 +270,18 @@ export default function BookingDetail() {
       {upcoming && (
         <View style={{ flexDirection: "row", gap: 10 }}>
           <Btn
-            title="Reschedule"
+            title={x.status === "RESCHEDULE_REQUESTED" ? "Withdraw new time" : "Reschedule"}
             icon="calendar"
             style={{ flex: 1 }}
-            disabled={x.status !== "ACCEPTED"}
+            loading={withdrawing}
+            disabled={x.status !== "ACCEPTED" && x.status !== "RESCHEDULE_REQUESTED"}
             onPress={() =>
-              router.push({
-                pathname: "/book/schedule",
-                params: { reschedule: id },
-              })
+              x.status === "RESCHEDULE_REQUESTED"
+                ? void withdraw()
+                : router.push({
+                    pathname: "/book/schedule",
+                    params: { reschedule: id },
+                  })
             }
           />
           <Btn
@@ -281,7 +300,7 @@ export default function BookingDetail() {
         />
       )}
       <T s={12} lh={1.5} c={C.slate} center>
-        Free until a pro accepts. After that, a {fee} fee may apply.{" "}
+        Free until a pro accepts and for 5 minutes after. Later, a {fee} fee may apply to online payments.{" "}
         <T s={12} w={800} c={C.blue} onPress={() => router.push("/help")}>
           Need help?
         </T>

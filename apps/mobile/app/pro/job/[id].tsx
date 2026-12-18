@@ -28,11 +28,15 @@ export default function Job() {
     mutationFn: async (k: "drive" | "arrive" | "start") => (k === "drive" ? pro.enRoute(id) : k === "arrive" ? pro.arrive(id) : pro.start(id, code)),
     onSuccess: (b, k) => { refresh(b); if (k === "arrive") router.push(`/pro/arrived/${id}`); if (k === "start") { setCodeOpen(false); setCode(""); } },
   });
+  const withdraw = useMutation({
+    mutationFn: () => pro.withdrawExtraWork(id),
+    onSuccess: refresh,
+  });
   const b = q.data;
   if (q.isLoading || !b) return <Loading />;
   if (b.status === "CANCELLED" || b.status === "EXPIRED") {
     return (
-      <Screen><Row><Circle onPress={() => router.back()} /><View /></Row><T d s={28}>This job was cancelled</T><T s={15} c={C.pm}>The customer cancelled or the booking expired. You won’t be charged and your standing isn’t affected.</T><Btn kind="volt" title="Back to Home" onPress={() => router.replace("/pro/home")} /></Screen>
+      <Screen><Row><Circle onPress={() => router.back()} /><View /></Row><T d s={28}>This job was cancelled</T><T s={15} c={C.pm}>The booking was cancelled or expired. You won’t be charged and your standing isn’t affected.</T><Btn kind="volt" title="Back to Home" onPress={() => router.replace("/pro/home")} /></Screen>
     );
   }
   const st = stepOf(b.status);
@@ -82,7 +86,8 @@ export default function Job() {
         </View>
         {notes ? <View style={{ padding: 12, borderRadius: 14, backgroundColor: C.pNav }}><T s={13} lh={1.5} c={C.pm}>{notes}</T></View> : null}
       </Card>
-      {pendingExtra && <Card style={{ padding: 16, gap: 6, borderColor: C.caution }}><T s={11} w={800} ls={0.1} c={C.caution}>WAITING FOR APPROVAL</T><T w={700}>{pendingExtra.description} · {pesoWhole(pendingExtra.amountCents)}</T><T s={13} c={C.pm}>Don’t start the extra work until the customer approves it.</T></Card>}
+      {pendingExtra && <Card style={{ padding: 16, gap: 6, borderColor: C.caution }}><T s={11} w={800} ls={0.1} c={C.caution}>WAITING FOR APPROVAL</T><T w={700}>{pendingExtra.description} · {pesoWhole(pendingExtra.amountCents)}</T><T s={13} c={C.pm}>Don’t start the extra work until the customer approves it. If they don’t answer in 2 hours it is declined automatically.</T><Btn kind="pline" title="Withdraw request" loading={withdraw.isPending} onPress={() => withdraw.mutate()} /></Card>}
+      {withdraw.error && <ErrorNote message={errorMessage(withdraw.error)} />}
       {act.error && act.variables !== "start" && <ErrorNote message={errorMessage(act.error)} />}
       {finished ? <Btn kind="volt" title={b.rated ? "View earnings" : "Rate the customer"} onPress={() => router.push(b.rated ? `/pro/earning/${id}` : `/pro/rate-customer/${id}`)} />
         : waiting ? <Btn kind="volt" title="Waiting for customer confirmation" disabled />
@@ -92,9 +97,10 @@ export default function Job() {
         : <Btn kind="volt" title="Finish job" disabled={!!pendingExtra} onPress={() => router.push(`/pro/complete/${id}`)} />}
       {!finished && !waiting && (
         <View style={{ flexDirection: "row", gap: 8 }}>
-          <Chip label="Arrived" style={{ flex: 1, justifyContent: "center" }} onPress={() => (st >= 2 ? router.push(`/pro/arrived/${id}`) : act.mutate(st === 0 ? "drive" : "arrive"))} />
-          <Chip label="Extra work" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/extra/${id}`)} />
-          <Chip label="Cancel" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/cancel-job/${id}`)} />
+          {st === 2 && <Chip label="Before photos" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/arrived/${id}`)} />}
+          {b.status === "IN_PROGRESS" && <Chip label="Extra work" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/extra/${id}`)} />}
+          {st <= 1 && <Chip label="Cancel job" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/cancel-job/${id}`)} />}
+          {st >= 2 && <Chip label="Report a problem" style={{ flex: 1, justifyContent: "center" }} onPress={() => router.push(`/pro/report/${id}`)} />}
         </View>
       )}
     </Screen>

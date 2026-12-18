@@ -68,17 +68,19 @@ export const CreateBookingInput = QuoteInput.extend({
   /** ISO time; omit for "as soon as possible". */
   scheduledAt: z.iso.datetime().optional(),
   paymentMethod: PaymentMethod,
+  /** Client-generated; a retry with the same key returns the booking already created. */
+  idempotencyKey: z.string().trim().min(8).max(64).optional(),
 });
 
 export const CancelBookingInput = z.object({ reason: z.string().trim().min(3).max(300) });
 export const RescheduleInput = z.object({ proposedAt: z.iso.datetime() });
 export const RescheduleDecisionInput = z.object({ accept: z.boolean() });
-export const ExtraWorkInput = z.object({ description: z.string().trim().min(3).max(300), amountCents: cents.min(100), note: z.string().trim().max(500).optional(), photoPath: z.string().optional() });
+export const ExtraWorkInput = z.object({ description: z.string().trim().min(3).max(300), amountCents: cents.min(100).max(5_000_000), note: z.string().trim().max(500).optional(), photoPath: z.string().optional() });
 export const BeforePhotosInput = z.object({ photoPaths: z.array(z.string()).min(1).max(6) });
 export const DeclineOfferInput = z.object({ reason: z.string().trim().min(2).max(120).optional() });
 export const ExtraWorkDecisionInput = z.object({ approve: z.boolean() });
 export const ArriveInput = z.object({ startCode: z.string().regex(/^\d{4}$/) });
-export const CompleteJobInput = z.object({ afterPhotoPaths: z.array(z.string()).max(6).default([]), checklist: z.array(z.string()).default([]) });
+export const CompleteJobInput = z.object({ afterPhotoPaths: z.array(z.string()).min(1).max(6), checklist: z.array(z.string()).default([]) });
 export const MessageInput = z.object({ body: z.string().trim().min(1).max(2000) });
 export const ReviewInput = z.object({ rating: z.number().int().min(1).max(5), comment: z.string().trim().max(1000).optional(), tipCents: cents.max(500_000).default(0), tags: z.array(z.string().max(30)).max(10).default([]), favorite: z.boolean().default(false) });
 export const ReportInput = z.object({

@@ -1,5 +1,5 @@
 import type { DisputeDTO, ResolveDisputeInput } from "@bluforce/shared";
-import { PricingCalculator } from "@bluforce/shared";
+import { bookingStateMachine, PricingCalculator } from "@bluforce/shared";
 import type {
   IBookingRepository,
   IDisputeRepository,
@@ -70,6 +70,11 @@ export class DisputeService {
       if (await this.disputes.hasOpenForBooking(bookingId))
         throw new ConflictError(
           "There’s already an open case for this booking.",
+        );
+      if (!bookingStateMachine.can(b.status, "DISPUTED", "customer"))
+        throw new BusinessRuleError(
+          "cannot_dispute",
+          "You can dispute a job once the pro has arrived, while it’s in progress or waiting for your confirmation.",
         );
       const moved = await this.bookings.transition(
         bookingId,

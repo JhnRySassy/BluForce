@@ -12,7 +12,10 @@ FROM node:22-alpine
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /repo/apps/api/package.json ./
-RUN npm install --omit=dev --ignore-scripts --no-audit --no-fund $(node -e "const p=require('./package.json');console.log(Object.entries(p.dependencies).filter(([n])=>!n.startsWith('@bluforce/')).map(([n,v])=>n+'@'+v).join(' '))")
+# @bluforce/shared is bundled into dist/ by tsup (noExternal) and is not on the npm registry, so drop it
+# (and devDependencies) from package.json first; otherwise npm tries to download it and the build fails with E404.
+RUN node -e "const fs=require('fs');const p=require('./package.json');for(const n of Object.keys(p.dependencies||{}))if(n.startsWith('@bluforce/'))delete p.dependencies[n];delete p.devDependencies;fs.writeFileSync('package.json',JSON.stringify(p,null,2))" \
+ && npm install --omit=dev --ignore-scripts --no-audit --no-fund
 COPY --from=build /repo/apps/api/dist ./dist
 USER node
 EXPOSE 4000

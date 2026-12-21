@@ -20,9 +20,11 @@
       "package": "ph.bluforce.app",
       "edgeToEdgeEnabled": true,
       "permissions": [
-        "ACCESS_FINE_LOCATION",
-        "CAMERA",
-        "POST_NOTIFICATIONS"
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -60,8 +62,14 @@
     },
     "extra": {
       "eas": {
-        "projectId": ""
+        "projectId": "4bf12fd9-7d2f-46c1-bbcf-ca8842cc9296"
+      },
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
       }
-    }
+    },
+    "owner": "sisa_johnrey"
   }
 }
